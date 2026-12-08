@@ -15,7 +15,8 @@ import {
 	PlusCircle,
 	Clock,
 	Euro,
-	CheckCircle2
+	CheckCircle2,
+	Wallet
 } from "lucide-react";
 import {
 	collection,
@@ -40,10 +41,19 @@ const TREATMENT_PRESETS = [
 	"Λεύκανση"
 ];
 
+function getPatientBalance(patient) {
+	const visitsList = Array.isArray(patient?.visits) ? patient.visits : [];
+	return visitsList.reduce(
+		(acc, v) => acc + ((Number(v.cost) || 0) - (Number(v.paid) || 0)),
+		0
+	);
+}
+
 export default function App() {
 	const [patients, setPatients] = useState([]);
 	const [loading, setLoading] = useState(true);
 	const [search, setSearch] = useState("");
+	const [onlyWithBalance, setOnlyWithBalance] = useState(false);
 
 	// Κατάσταση φόρμας νέου ασθενή
 	const [fullName, setFullName] = useState("");
@@ -99,6 +109,14 @@ export default function App() {
 
 		return () => unsubscribe();
 	}, []);
+
+	// Πελάτες με θετικό υπόλοιπο (τι σου χρωστάει ο καθένας)
+	const debtors = patients
+		.map((p) => ({ ...p, balance: getPatientBalance(p) }))
+		.filter((p) => p.balance > 0)
+		.sort((a, b) => b.balance - a.balance);
+
+	const totalClinicReceivables = debtors.reduce((sum, p) => sum + p.balance, 0);
 
 	const selectedPatient = patients.find((p) => p.id === selectedId) || null;
 	const patientVisits = Array.isArray(selectedPatient?.visits)
@@ -308,23 +326,85 @@ export default function App() {
 		}
 	}
 
-	const filteredPatients = patients.filter(
-		(p) =>
+	const filteredPatients = patients.filter((p) => {
+		const matchesQuery =
 			(p.fullName || "").toLowerCase().includes(search.toLowerCase()) ||
 			(p.phone || "").includes(search) ||
-			(p.allergies || "").toLowerCase().includes(search.toLowerCase())
-	);
+			(p.allergies || "").toLowerCase().includes(search.toLowerCase());
+		const matchesBalance = !onlyWithBalance || getPatientBalance(p) > 0;
+		return matchesQuery && matchesBalance;
+	});
 
 	return (
 		<main style={{ maxWidth: "1180px", margin: "28px auto", padding: "0 16px", fontFamily: "sans-serif", color: "#1f2937" }}>
-			<header style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "24px", borderBottom: "1px solid #e5e7eb", paddingBottom: "16px" }}>
-				<Stethoscope size={28} color="#0284c7" />
-				<h1 style={{ margin: 0, fontSize: "24px" }}>Οδοντιατρείο — Καρτέλες, Ραντεβού & Θεραπείες</h1>
+			<header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px", marginBottom: "24px", borderBottom: "1px solid #e5e7eb", paddingBottom: "16px" }}>
+				<div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+					<Stethoscope size={28} color="#0284c7" />
+					<h1 style={{ margin: 0, fontSize: "24px" }}>Οδοντιατρείο — Καρτέλες, Ραντεβού & Θεραπείες</h1>
+				</div>
+
+				<div style={{ display: "flex", alignItems: "center", gap: "10px", padding: "8px 14px", borderRadius: "10px", backgroundColor: totalClinicReceivables > 0 ? "#fffbeb" : "#f8fafc", border: totalClinicReceivables > 0 ? "1px solid #fde68a" : "1px solid #e2e8f0" }}>
+					<Wallet size={18} color={totalClinicReceivables > 0 ? "#b45309" : "#64748b"} />
+					<div style={{ fontSize: "13px" }}>
+						<span style={{ color: "#64748b" }}>Σύνολο οφειλών πελατών: </span>
+						<strong style={{ fontSize: "15px", color: totalClinicReceivables > 0 ? "#b45309" : "#0f172a" }}>
+							{totalClinicReceivables.toFixed(2)} €
+						</strong>
+						<span style={{ color: "#64748b", marginLeft: "6px" }}>({debtors.length} πελάτες)</span>
+					</div>
+				</div>
 			</header>
 
-			<div style={{ display: "grid", gridTemplateColumns: "minmax(300px, 360px) 1fr", gap: "24px", alignItems: "start" }}>
-				{/* Αριστερή Στήλη: Νέος Ασθενής & Λίστα */}
-				<section style={{ display: "grid", gap: "20px" }}>
+			<div style={{ display: "grid", gridTemplateColumns: "minmax(300px, 370px) 1fr", gap: "24px", alignItems: "start" }}>
+				{/* Αριστερή Στήλη: Υπόλοιπα Πελατών, Νέος Ασθενής & Λίστα */}
+				<section style={{ display: "grid", gap: "18px" }}>
+					{/* Πλαίσιο: Τι μου χρωστάει ο καθένας */}
+					<div style={{ padding: "14px 16px", backgroundColor: "#fffbeb", border: "1px solid #fde68a", borderRadius: "10px" }}>
+						<div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px" }}>
+							<h2 style={{ margin: 0, fontSize: "15px", color: "#92400e", display: "flex", alignItems: "center", gap: "6px" }}>
+								<Wallet size={16} />
+								Υπόλοιπα Πελατών ({debtors.length})
+							</h2>
+							<strong style={{ fontSize: "14px", color: "#b45309" }}>{totalClinicReceivables.toFixed(2)} €</strong>
+						</div>
+
+						{debtors.length === 0 ? (
+							<p style={{ margin: 0, fontSize: "13px", color: "#78350f" }}>
+								Κανένας πελάτης δεν έχει ανοιχτό υπόλοιπο αυτή τη στιγμή.
+							</p>
+						) : (
+							<div style={{ display: "grid", gap: "6px", maxHeight: "220px", overflowY: "auto" }}>
+								{debtors.map((debtor) => (
+									<button
+										key={debtor.id}
+										type="button"
+										onClick={() => handleSelectPatient(debtor)}
+										style={{
+											display: "flex",
+											justifyContent: "space-between",
+											alignItems: "center",
+											width: "100%",
+											padding: "8px 10px",
+											borderRadius: "7px",
+											border: debtor.id === selectedId ? "1.5px solid #d97706" : "1px solid #fcd34d",
+											backgroundColor: "#fff",
+											cursor: "pointer",
+											textAlign: "left"
+										}}
+									>
+										<div>
+											<div style={{ fontSize: "13px", fontWeight: "700", color: "#0f172a" }}>{debtor.fullName}</div>
+											{debtor.phone && <div style={{ fontSize: "12px", color: "#64748b" }}>{debtor.phone}</div>}
+										</div>
+										<span style={{ fontSize: "13px", fontWeight: "700", color: "#b45309", whiteSpace: "nowrap" }}>
+											{debtor.balance.toFixed(2)} €
+										</span>
+									</button>
+								))}
+							</div>
+						)}
+					</div>
+
 					<form onSubmit={handleAddPatient} style={{ display: "grid", gap: "10px", padding: "16px", backgroundColor: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: "10px" }}>
 						<h2 style={{ margin: "0 0 4px 0", fontSize: "16px", color: "#0f172a" }}>Νέος Ασθενής</h2>
 						<input
@@ -379,7 +459,7 @@ export default function App() {
 					</form>
 
 					<div>
-						<div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "12px", padding: "0 10px", border: "1px solid #cbd5e1", borderRadius: "8px", backgroundColor: "#fff" }}>
+						<div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "8px", padding: "0 10px", border: "1px solid #cbd5e1", borderRadius: "8px", backgroundColor: "#fff" }}>
 							<Search size={18} color="#64748b" />
 							<input
 								type="text"
@@ -390,17 +470,22 @@ export default function App() {
 							/>
 						</div>
 
+						<label style={{ display: "inline-flex", alignItems: "center", gap: "6px", fontSize: "13px", color: "#334155", marginBottom: "10px", cursor: "pointer" }}>
+							<input
+								type="checkbox"
+								checked={onlyWithBalance}
+								onChange={(e) => setOnlyWithBalance(e.target.checked)}
+							/>
+							Εμφάνιση μόνο όσων έχουν υπόλοιπο
+						</label>
+
 						{loading ? (
 							<p style={{ color: "#64748b" }}>Φόρτωση ασθενών από τη βάση...</p>
 						) : (
 							<div style={{ display: "grid", gap: "8px" }}>
 								{filteredPatients.map((patient) => {
 									const isSelected = patient.id === selectedId;
-									const visitsList = Array.isArray(patient.visits) ? patient.visits : [];
-									const patientBalance = visitsList.reduce(
-										(acc, v) => acc + ((Number(v.cost) || 0) - (Number(v.paid) || 0)),
-										0
-									);
+									const patientBalance = getPatientBalance(patient);
 
 									return (
 										<div
@@ -427,7 +512,7 @@ export default function App() {
 													)}
 													{patientBalance > 0 && (
 														<span style={{ fontSize: "11px", fontWeight: "700", backgroundColor: "#fef3c7", color: "#b45309", padding: "2px 6px", borderRadius: "999px" }}>
-															Υπόλοιπο: {patientBalance.toFixed(2)}€
+															Χρωστάει: {patientBalance.toFixed(2)}€
 														</span>
 													)}
 												</div>
@@ -466,7 +551,7 @@ export default function App() {
 					{!selectedPatient ? (
 						<div style={{ textAlign: "center", color: "#64748b", padding: "80px 16px" }}>
 							<FileText size={36} style={{ marginBottom: "8px", opacity: 0.5 }} />
-							<p style={{ margin: 0 }}>Επιλέξτε έναν ασθενή από τη λίστα αριστερά για προβολή καρτέλας, ραντεβού και θεραπειών.</p>
+							<p style={{ margin: 0 }}>Επιλέξτε έναν ασθενή από τη λίστα αριστερά ή από τα Υπόλοιπα Πελατών για προβολή καρτέλας, ραντεβού και θεραπειών.</p>
 						</div>
 					) : isEditing ? (
 						<form onSubmit={handleSaveEdit} style={{ display: "grid", gap: "12px" }}>
@@ -618,7 +703,7 @@ export default function App() {
 									<strong style={{ fontSize: "18px", color: "#15803d" }}>{totalPaid.toFixed(2)} €</strong>
 								</div>
 								<div style={{ ...statBoxStyle, backgroundColor: balance > 0 ? "#fffbeb" : "#f8fafc", borderColor: balance > 0 ? "#fde68a" : "#e2e8f0" }}>
-									<span style={{ fontSize: "12px", color: "#64748b" }}>Υπόλοιπο</span>
+									<span style={{ fontSize: "12px", color: "#64748b" }}>Χρωστάει / Υπόλοιπο</span>
 									<strong style={{ fontSize: "18px", color: balance > 0 ? "#b45309" : "#0f172a" }}>{balance.toFixed(2)} €</strong>
 								</div>
 							</div>
