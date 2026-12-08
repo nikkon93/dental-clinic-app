@@ -11,7 +11,11 @@ import {
 	Phone,
 	Calendar,
 	FileText,
-	HeartPulse
+	HeartPulse,
+	PlusCircle,
+	Clock,
+	Euro,
+	CheckCircle2
 } from "lucide-react";
 import {
 	collection,
@@ -24,6 +28,17 @@ import {
 	orderBy
 } from "firebase/firestore";
 import { db } from "./firebase.js";
+
+const TREATMENT_PRESETS = [
+	"Έλεγχος / Διάγνωση",
+	"Καθαρισμός & Στίλβωση",
+	"Έμφραξη Σύνθετης Ρητίνης",
+	"Ενδοδοντική Θεραπεία (Απονεύρωση)",
+	"Εξαγωγή Δοντιού",
+	"Προσθετική / Στεφάνη",
+	"Εμφύτευμα",
+	"Λεύκανση"
+];
 
 export default function App() {
 	const [patients, setPatients] = useState([]);
@@ -38,7 +53,7 @@ export default function App() {
 	const [medicalHistory, setMedicalHistory] = useState("");
 	const [notes, setNotes] = useState("");
 
-	// Κατάσταση επιλεγμένης καρτέλας & επεξεργασίας
+	// Κατάσταση επιλεγμένης καρτέλας & επεξεργασίας στοιχείων ασθενή
 	const [selectedId, setSelectedId] = useState(null);
 	const [isEditing, setIsEditing] = useState(false);
 	const [editForm, setEditForm] = useState({
@@ -49,6 +64,15 @@ export default function App() {
 		medicalHistory: "",
 		notes: ""
 	});
+
+	// Κατάσταση νέου ραντεβού / θεραπείας / χρέωσης
+	const [visitDate, setVisitDate] = useState(() => new Date().toISOString().slice(0, 16));
+	const [treatment, setTreatment] = useState("");
+	const [tooth, setTooth] = useState("");
+	const [status, setStatus] = useState("Προγραμματισμένο");
+	const [cost, setCost] = useState("");
+	const [paid, setPaid] = useState("");
+	const [visitNotes, setVisitNotes] = useState("");
 
 	useEffect(() => {
 		const q = query(collection(db, "patients"), orderBy("createdAt", "desc"));
@@ -65,6 +89,14 @@ export default function App() {
 	}, []);
 
 	const selectedPatient = patients.find((p) => p.id === selectedId) || null;
+	const patientVisits = Array.isArray(selectedPatient?.visits)
+		? [...selectedPatient.visits].sort((a, b) => (b.date || "").localeCompare(a.date || ""))
+		: [];
+
+	// Οικονομικά σύνολα επιλεγμένου ασθενή
+	const totalCharged = patientVisits.reduce((sum, v) => sum + (Number(v.cost) || 0), 0);
+	const totalPaid = patientVisits.reduce((sum, v) => sum + (Number(v.paid) || 0), 0);
+	const balance = totalCharged - totalPaid;
 
 	async function handleAddPatient(e) {
 		e.preventDefault();
@@ -77,6 +109,7 @@ export default function App() {
 			allergies: allergies.trim(),
 			medicalHistory: medicalHistory.trim(),
 			notes: notes.trim(),
+			visits: [],
 			createdAt: Date.now()
 		});
 
@@ -87,7 +120,6 @@ export default function App() {
 		setMedicalHistory("");
 		setNotes("");
 
-		// Αυτόματη επιλογή της νέας καρτέλας
 		setSelectedId(docRef.id);
 		setIsEditing(false);
 	}
@@ -136,7 +168,76 @@ export default function App() {
 		setIsEditing(false);
 	}
 
-	async function handleDelete(id) {
+	async function handleAddVisit(e) {
+		e.preventDefault();
+		if (!selectedPatient || !treatment.trim()) return;
+
+		const numericCost = Math.max(0, Number(cost) || 0);
+		const numericPaid = Math.max(0, Number(paid) || 0);
+
+		const newVisit = {
+			id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+			date: visitDate,
+			treatment: treatment.trim(),
+			tooth: tooth.trim(),
+			status,
+			cost: numericCost,
+			paid: numericPaid,
+			notes: visitNotes.trim(),
+			createdAt: Date.now()
+		};
+
+		const existingVisits = Array.isArray(selectedPatient.visits) ? selectedPatient.visits : [];
+		const patientRef = doc(db, "patients", selectedPatient.id);
+
+		await updateDoc(patientRef, {
+			visits: [newVisit, ...existingVisits],
+			updatedAt: Date.now()
+		});
+
+		setTreatment("");
+		setTooth("");
+		setStatus("Προγραμματισμένο");
+		setCost("");
+		setPaid("");
+		setVisitNotes("");
+	}
+
+	async function handleCompleteAndPayVisit(visitId) {
+		if (!selectedPatient) return;
+		const existingVisits = Array.isArray(selectedPatient.visits) ? selectedPatient.visits : [];
+
+		const updatedVisits = existingVisits.map((v) =>
+			v.id === visitId
+				? {
+						...v,
+						status: "Ολοκληρώθηκε",
+						paid: Number(v.cost) || 0
+				  }
+				: v
+		);
+
+		await updateDoc(doc(db, "patients", selectedPatient.id), {
+			visits: updatedVisits,
+			updatedAt: Date.now()
+		});
+	}
+
+	async function handleDeleteVisit(visitId) {
+		if (!selectedPatient) return;
+		const confirmed = window.confirm("Διαγραφή αυτής της εγγραφής ραντεβού / θεραπείας;");
+		if (!confirmed) return;
+
+		const existingVisits = Array.isArray(selectedPatient.visits) ? selectedPatient.visits : [];
+		const updatedVisits = existingVisits.filter((v) => v.id !== visitId);
+
+		await updateDoc(doc(db, "patients", selectedPatient.id), {
+			visits: updatedVisits,
+			updatedAt: Date.now()
+		});
+	}
+
+	async function handleDeletePatient(id) {
 		const confirmed = window.confirm("Είστε βέβαιοι ότι θέλετε να διαγράψετε αυτή την καρτέλα ασθενή;");
 		if (!confirmed) return;
 
@@ -155,13 +256,13 @@ export default function App() {
 	);
 
 	return (
-		<main style={{ maxWidth: "1100px", margin: "32px auto", padding: "0 16px", fontFamily: "sans-serif", color: "#1f2937" }}>
+		<main style={{ maxWidth: "1180px", margin: "28px auto", padding: "0 16px", fontFamily: "sans-serif", color: "#1f2937" }}>
 			<header style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "24px", borderBottom: "1px solid #e5e7eb", paddingBottom: "16px" }}>
 				<Stethoscope size={28} color="#0284c7" />
-				<h1 style={{ margin: 0, fontSize: "24px" }}>Οδοντιατρείο — Καρτέλες Ασθενών</h1>
+				<h1 style={{ margin: 0, fontSize: "24px" }}>Οδοντιατρείο — Καρτέλες, Ραντεβού & Θεραπείες</h1>
 			</header>
 
-			<div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(340px, 1fr))", gap: "24px", alignItems: "start" }}>
+			<div style={{ display: "grid", gridTemplateColumns: "minmax(300px, 360px) 1fr", gap: "24px", alignItems: "start" }}>
 				{/* Αριστερή Στήλη: Νέος Ασθενής & Λίστα */}
 				<section style={{ display: "grid", gap: "20px" }}>
 					<form onSubmit={handleAddPatient} style={{ display: "grid", gap: "10px", padding: "16px", backgroundColor: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: "10px" }}>
@@ -235,6 +336,12 @@ export default function App() {
 							<div style={{ display: "grid", gap: "8px" }}>
 								{filteredPatients.map((patient) => {
 									const isSelected = patient.id === selectedId;
+									const visitsList = Array.isArray(patient.visits) ? patient.visits : [];
+									const patientBalance = visitsList.reduce(
+										(acc, v) => acc + ((Number(v.cost) || 0) - (Number(v.paid) || 0)),
+										0
+									);
+
 									return (
 										<div
 											key={patient.id}
@@ -251,11 +358,16 @@ export default function App() {
 											}}
 										>
 											<div>
-												<div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+												<div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
 													<strong>{patient.fullName}</strong>
 													{patient.allergies && (
 														<span title={`Αλλεργίες: ${patient.allergies}`} style={{ display: "inline-flex", alignItems: "center", color: "#dc2626" }}>
 															<AlertTriangle size={15} />
+														</span>
+													)}
+													{patientBalance > 0 && (
+														<span style={{ fontSize: "11px", fontWeight: "700", backgroundColor: "#fef3c7", color: "#b45309", padding: "2px 6px", borderRadius: "999px" }}>
+															Υπόλοιπο: {patientBalance.toFixed(2)}€
 														</span>
 													)}
 												</div>
@@ -269,7 +381,7 @@ export default function App() {
 												type="button"
 												onClick={(e) => {
 													e.stopPropagation();
-													handleDelete(patient.id);
+													handleDeletePatient(patient.id);
 												}}
 												title="Διαγραφή καρτέλας"
 												style={{ padding: "6px", background: "transparent", border: "none", color: "#94a3b8", cursor: "pointer" }}
@@ -289,17 +401,17 @@ export default function App() {
 					</div>
 				</section>
 
-				{/* Δεξιά Στήλη: Προβολή & Επεξεργασία Καρτέλας */}
-				<section style={{ padding: "20px", border: "1px solid #e2e8f0", borderRadius: "10px", backgroundColor: "#fff", minHeight: "360px" }}>
+				{/* Δεξιά Στήλη: Καρτέλα Ασθενή, Ραντεβού, Θεραπείες & Χρεώσεις */}
+				<section style={{ padding: "20px", border: "1px solid #e2e8f0", borderRadius: "10px", backgroundColor: "#fff", minHeight: "420px" }}>
 					{!selectedPatient ? (
-						<div style={{ textAlign: "center", color: "#64748b", padding: "60px 16px" }}>
+						<div style={{ textAlign: "center", color: "#64748b", padding: "80px 16px" }}>
 							<FileText size={36} style={{ marginBottom: "8px", opacity: 0.5 }} />
-							<p style={{ margin: 0 }}>Επιλέξτε έναν ασθενή από τη λίστα αριστερά για προβολή ή επεξεργασία της καρτέλας του.</p>
+							<p style={{ margin: 0 }}>Επιλέξτε έναν ασθενή από τη λίστα αριστερά για προβολή καρτέλας, ραντεβού και θεραπειών.</p>
 						</div>
 					) : isEditing ? (
 						<form onSubmit={handleSaveEdit} style={{ display: "grid", gap: "12px" }}>
 							<div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "1px solid #e5e7eb", paddingBottom: "10px" }}>
-								<h2 style={{ margin: 0, fontSize: "18px" }}>Επεξεργασία Καρτέλας</h2>
+								<h2 style={{ margin: 0, fontSize: "18px" }}>Επεξεργασία Στοιχείων Ασθενή</h2>
 								<button type="button" onClick={() => setIsEditing(false)} style={secondaryButtonStyle}>
 									<X size={16} />
 									Ακύρωση
@@ -375,7 +487,8 @@ export default function App() {
 							</button>
 						</form>
 					) : (
-						<div style={{ display: "grid", gap: "16px" }}>
+						<div style={{ display: "grid", gap: "18px" }}>
+							{/* Επικεφαλίδα Καρτέλας */}
 							<div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", borderBottom: "1px solid #e5e7eb", paddingBottom: "12px" }}>
 								<div>
 									<h2 style={{ margin: 0, fontSize: "20px", color: "#0f172a" }}>{selectedPatient.fullName}</h2>
@@ -390,48 +503,264 @@ export default function App() {
 								</div>
 								<button type="button" onClick={handleStartEdit} style={secondaryButtonStyle}>
 									<Edit3 size={16} />
-									Επεξεργασία
+									Επεξεργασία Στοιχείων
 								</button>
 							</div>
 
-							{/* Πλαίσιο Αλλεργιών */}
-							<div
-								style={{
-									padding: "12px 14px",
-									borderRadius: "8px",
-									backgroundColor: selectedPatient.allergies ? "#fef2f2" : "#f8fafc",
-									border: selectedPatient.allergies ? "1px solid #fecaca" : "1px solid #e2e8f0"
-								}}
-							>
-								<div style={{ display: "flex", alignItems: "center", gap: "6px", fontWeight: "bold", fontSize: "14px", color: selectedPatient.allergies ? "#b91c1c" : "#475569", marginBottom: "4px" }}>
-									<AlertTriangle size={16} />
-									Αλλεργίες
+							{/* Ιατρικά Στοιχεία & Αλλεργίες */}
+							<div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "10px" }}>
+								<div
+									style={{
+										padding: "10px 12px",
+										borderRadius: "8px",
+										backgroundColor: selectedPatient.allergies ? "#fef2f2" : "#f8fafc",
+										border: selectedPatient.allergies ? "1px solid #fecaca" : "1px solid #e2e8f0"
+									}}
+								>
+									<div style={{ display: "flex", alignItems: "center", gap: "6px", fontWeight: "bold", fontSize: "13px", color: selectedPatient.allergies ? "#b91c1c" : "#475569", marginBottom: "4px" }}>
+										<AlertTriangle size={15} />
+										Αλλεργίες
+									</div>
+									<div style={{ fontSize: "13px", color: selectedPatient.allergies ? "#7f1d1d" : "#64748b" }}>
+										{selectedPatient.allergies || "Καμία γνωστή αλλεργία."}
+									</div>
 								</div>
-								<div style={{ fontSize: "14px", color: selectedPatient.allergies ? "#7f1d1d" : "#64748b" }}>
-									{selectedPatient.allergies || "Καμία γνωστή αλλεργία καταχωρημένη."}
+
+								<div style={{ padding: "10px 12px", borderRadius: "8px", backgroundColor: "#f8fafc", border: "1px solid #e2e8f0" }}>
+									<div style={{ display: "flex", alignItems: "center", gap: "6px", fontWeight: "bold", fontSize: "13px", color: "#0f172a", marginBottom: "4px" }}>
+										<HeartPulse size={15} color="#0284c7" />
+										Ιατρικό Ιστορικό
+									</div>
+									<div style={{ fontSize: "13px", color: "#334155", whiteSpace: "pre-wrap" }}>
+										{selectedPatient.medicalHistory || "Χωρίς καταχωρημένο ιστορικό."}
+									</div>
+								</div>
+
+								<div style={{ padding: "10px 12px", borderRadius: "8px", backgroundColor: "#f8fafc", border: "1px solid #e2e8f0" }}>
+									<div style={{ display: "flex", alignItems: "center", gap: "6px", fontWeight: "bold", fontSize: "13px", color: "#0f172a", marginBottom: "4px" }}>
+										<FileText size={15} color="#0284c7" />
+										Παρατηρήσεις
+									</div>
+									<div style={{ fontSize: "13px", color: "#334155", whiteSpace: "pre-wrap" }}>
+										{selectedPatient.notes || "Χωρίς παρατηρήσεις."}
+									</div>
 								</div>
 							</div>
 
-							{/* Ιατρικό Ιστορικό */}
-							<div style={{ padding: "12px 14px", borderRadius: "8px", backgroundColor: "#f8fafc", border: "1px solid #e2e8f0" }}>
-								<div style={{ display: "flex", alignItems: "center", gap: "6px", fontWeight: "bold", fontSize: "14px", color: "#0f172a", marginBottom: "4px" }}>
-									<HeartPulse size={16} color="#0284c7" />
-									Ιατρικό Ιστορικό & Φαρμακευτική Αγωγή
+							{/* Οικονομική Σύνοψη Ασθενή */}
+							<div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "10px" }}>
+								<div style={statBoxStyle}>
+									<span style={{ fontSize: "12px", color: "#64748b" }}>Σύνολο Χρεώσεων</span>
+									<strong style={{ fontSize: "18px", color: "#0f172a" }}>{totalCharged.toFixed(2)} €</strong>
 								</div>
-								<div style={{ fontSize: "14px", color: "#334155", whiteSpace: "pre-wrap" }}>
-									{selectedPatient.medicalHistory || "Δεν υπάρχουν καταχωρημένα στοιχεία ιατρικού ιστορικού."}
+								<div style={statBoxStyle}>
+									<span style={{ fontSize: "12px", color: "#64748b" }}>Εξοφλημένα</span>
+									<strong style={{ fontSize: "18px", color: "#15803d" }}>{totalPaid.toFixed(2)} €</strong>
+								</div>
+								<div style={{ ...statBoxStyle, backgroundColor: balance > 0 ? "#fffbeb" : "#f8fafc", borderColor: balance > 0 ? "#fde68a" : "#e2e8f0" }}>
+									<span style={{ fontSize: "12px", color: "#64748b" }}>Υπόλοιπο</span>
+									<strong style={{ fontSize: "18px", color: balance > 0 ? "#b45309" : "#0f172a" }}>{balance.toFixed(2)} €</strong>
 								</div>
 							</div>
 
-							{/* Οδοντιατρικές Παρατηρήσεις */}
-							<div style={{ padding: "12px 14px", borderRadius: "8px", backgroundColor: "#f8fafc", border: "1px solid #e2e8f0" }}>
-								<div style={{ display: "flex", alignItems: "center", gap: "6px", fontWeight: "bold", fontSize: "14px", color: "#0f172a", marginBottom: "4px" }}>
-									<FileText size={16} color="#0284c7" />
-									Οδοντιατρικές Παρατηρήσεις
+							{/* Φόρμα Νέου Ραντεβού / Θεραπείας / Χρέωσης */}
+							<form onSubmit={handleAddVisit} style={{ display: "grid", gap: "10px", padding: "14px", backgroundColor: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: "8px" }}>
+								<h3 style={{ margin: 0, fontSize: "15px", color: "#0f172a", display: "flex", alignItems: "center", gap: "6px" }}>
+									<PlusCircle size={17} color="#0284c7" />
+									Νέο Ραντεβού / Θεραπεία & Χρέωση
+								</h3>
+
+								<div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: "8px" }}>
+									<label style={labelStyle}>
+										Ημερομηνία & Ώρα
+										<input
+											type="datetime-local"
+											value={visitDate}
+											onChange={(e) => setVisitDate(e.target.value)}
+											required
+											style={inputStyle}
+										/>
+									</label>
+
+									<label style={labelStyle}>
+										Θεραπεία / Πράξη *
+										<input
+											type="text"
+											list="treatment-presets"
+											placeholder="π.χ. Έμφραξη ρητίνης"
+											value={treatment}
+											onChange={(e) => setTreatment(e.target.value)}
+											required
+											style={inputStyle}
+										/>
+										<datalist id="treatment-presets">
+											{TREATMENT_PRESETS.map((item) => (
+												<option key={item} value={item} />
+											))}
+										</datalist>
+									</label>
+
+									<label style={labelStyle}>
+										Δόντι (προαιρ.)
+										<input
+											type="text"
+											placeholder="π.χ. 16 ή 21-22"
+											value={tooth}
+											onChange={(e) => setTooth(e.target.value)}
+											style={inputStyle}
+										/>
+									</label>
 								</div>
-								<div style={{ fontSize: "14px", color: "#334155", whiteSpace: "pre-wrap" }}>
-									{selectedPatient.notes || "Δεν υπάρχουν παρατηρήσεις."}
+
+								<div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: "8px" }}>
+									<label style={labelStyle}>
+										Κατάσταση
+										<select value={status} onChange={(e) => setStatus(e.target.value)} style={inputStyle}>
+											<option value="Προγραμματισμένο">Προγραμματισμένο</option>
+											<option value="Ολοκληρώθηκε">Ολοκληρώθηκε</option>
+											<option value="Ακυρώθηκε">Ακυρώθηκε</option>
+										</select>
+									</label>
+
+									<label style={labelStyle}>
+										Κόστος (€)
+										<input
+											type="number"
+											min="0"
+											step="0.01"
+											placeholder="0.00"
+											value={cost}
+											onChange={(e) => setCost(e.target.value)}
+											style={inputStyle}
+										/>
+									</label>
+
+									<label style={labelStyle}>
+										Πληρώθηκε (€)
+										<input
+											type="number"
+											min="0"
+											step="0.01"
+											placeholder="0.00"
+											value={paid}
+											onChange={(e) => setPaid(e.target.value)}
+											style={inputStyle}
+										/>
+									</label>
 								</div>
+
+								<input
+									type="text"
+									placeholder="Σημειώσεις πράξης (π.χ. υλικό, επόμενο στάδιο θεραπείας)"
+									value={visitNotes}
+									onChange={(e) => setVisitNotes(e.target.value)}
+									style={inputStyle}
+								/>
+
+								<button type="submit" style={primaryButtonStyle}>
+									<PlusCircle size={17} />
+									Καταχώρηση στην Καρτέλα
+								</button>
+							</form>
+
+							{/* Ιστορικό Ραντεβού & Θεραπειών */}
+							<div>
+								<h3 style={{ margin: "0 0 10px 0", fontSize: "16px", color: "#0f172a" }}>
+									Ιστορικό Ραντεβού & Θεραπειών ({patientVisits.length})
+								</h3>
+
+								{patientVisits.length === 0 ? (
+									<p style={{ color: "#64748b", fontSize: "14px", margin: 0 }}>
+										Δεν έχουν καταχωρηθεί ραντεβού ή θεραπείες για αυτόν τον ασθενή.
+									</p>
+								) : (
+									<div style={{ display: "grid", gap: "8px" }}>
+										{patientVisits.map((visit) => {
+											const vCost = Number(visit.cost) || 0;
+											const vPaid = Number(visit.paid) || 0;
+											const vDue = vCost - vPaid;
+											const formattedDate = visit.date ? visit.date.replace("T", " ") : "Χωρίς ημερομηνία";
+
+											const badgeStyle =
+												visit.status === "Ολοκληρώθηκε"
+													? { backgroundColor: "#dcfce7", color: "#166534" }
+													: visit.status === "Ακυρώθηκε"
+													? { backgroundColor: "#fee2e2", color: "#991b1b" }
+													: { backgroundColor: "#e0f2fe", color: "#075985" };
+
+											return (
+												<div
+													key={visit.id}
+													style={{
+														display: "flex",
+														justifyContent: "space-between",
+														alignItems: "center",
+														flexWrap: "wrap",
+														gap: "10px",
+														padding: "12px",
+														border: "1px solid #e2e8f0",
+														borderRadius: "8px",
+														backgroundColor: "#fff"
+													}}
+												>
+													<div style={{ display: "grid", gap: "4px" }}>
+														<div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+															<strong style={{ fontSize: "15px", color: "#0f172a" }}>{visit.treatment}</strong>
+															{visit.tooth && (
+																<span style={{ fontSize: "12px", fontWeight: "600", backgroundColor: "#f1f5f9", color: "#334155", padding: "2px 7px", borderRadius: "6px" }}>
+																	Δόντι: {visit.tooth}
+																</span>
+															)}
+															<span style={{ fontSize: "12px", fontWeight: "600", padding: "2px 8px", borderRadius: "999px", ...badgeStyle }}>
+																{visit.status}
+															</span>
+														</div>
+
+														<div style={{ display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap", fontSize: "13px", color: "#475569" }}>
+															<span style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
+																<Clock size={13} /> {formattedDate}
+															</span>
+															<span style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
+																<Euro size={13} /> Χρέωση: <strong>{vCost.toFixed(2)}€</strong> | Πληρώθηκε: <strong>{vPaid.toFixed(2)}€</strong>
+																{vDue > 0 && (
+																	<span style={{ color: "#b45309", fontWeight: "600" }}>
+																		(Υπόλοιπο: {vDue.toFixed(2)}€)
+																	</span>
+																)}
+															</span>
+														</div>
+
+														{visit.notes && (
+															<div style={{ fontSize: "13px", color: "#64748b" }}>{visit.notes}</div>
+														)}
+													</div>
+
+													<div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+														{(visit.status !== "Ολοκληρώθηκε" || vDue > 0) && (
+															<button
+																type="button"
+																onClick={() => handleCompleteAndPayVisit(visit.id)}
+																title="Σήμανση ως Ολοκληρώθηκε & Εξοφλήθηκε"
+																style={{ ...secondaryButtonStyle, color: "#166534", backgroundColor: "#f0fdf4", borderColor: "#bbf7d0" }}
+															>
+																<CheckCircle2 size={15} />
+																Ολοκλήρωση & Εξόφληση
+															</button>
+														)}
+														<button
+															type="button"
+															onClick={() => handleDeleteVisit(visit.id)}
+															title="Διαγραφή εγγραφής"
+															style={{ padding: "7px", background: "transparent", border: "1px solid #e2e8f0", borderRadius: "6px", color: "#94a3b8", cursor: "pointer" }}
+														>
+															<Trash2 size={15} />
+														</button>
+													</div>
+												</div>
+											);
+										})}
+									</div>
+								)}
 							</div>
 						</div>
 					)}
@@ -444,7 +773,7 @@ export default function App() {
 const inputStyle = {
 	width: "100%",
 	boxSizing: "border-box",
-	padding: "9px 10px",
+	padding: "8px 10px",
 	border: "1px solid #cbd5e1",
 	borderRadius: "6px",
 	fontSize: "14px",
@@ -454,9 +783,18 @@ const inputStyle = {
 const labelStyle = {
 	display: "grid",
 	gap: "4px",
-	fontSize: "13px",
+	fontSize: "12px",
 	fontWeight: "600",
 	color: "#334155"
+};
+
+const statBoxStyle = {
+	display: "grid",
+	gap: "2px",
+	padding: "10px 12px",
+	backgroundColor: "#f8fafc",
+	border: "1px solid #e2e8f0",
+	borderRadius: "8px"
 };
 
 const primaryButtonStyle = {
@@ -464,25 +802,26 @@ const primaryButtonStyle = {
 	alignItems: "center",
 	justifyContent: "center",
 	gap: "6px",
-	padding: "10px 14px",
+	padding: "9px 14px",
 	backgroundColor: "#0284c7",
 	color: "#fff",
 	border: "none",
 	borderRadius: "6px",
 	fontWeight: "600",
+	fontSize: "14px",
 	cursor: "pointer"
 };
 
 const secondaryButtonStyle = {
 	display: "inline-flex",
 	alignItems: "center",
-	gap: "6px",
-	padding: "7px 12px",
+	gap: "5px",
+	padding: "7px 11px",
 	backgroundColor: "#f1f5f9",
 	color: "#0f172a",
 	border: "1px solid #cbd5e1",
 	borderRadius: "6px",
-	fontSize: "13px",
+	fontSize: "12px",
 	fontWeight: "600",
 	cursor: "pointer"
 };
