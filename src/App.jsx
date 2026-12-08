@@ -16,7 +16,8 @@ import {
 	Clock,
 	Euro,
 	CheckCircle2,
-	Wallet
+	Wallet,
+	CalendarClock
 } from "lucide-react";
 import {
 	collection,
@@ -49,11 +50,20 @@ function getPatientBalance(patient) {
 	);
 }
 
+function getLocalTodayString() {
+	const now = new Date();
+	const year = now.getFullYear();
+	const month = String(now.getMonth() + 1).padStart(2, "0");
+	const day = String(now.getDate()).padStart(2, "0");
+	return `${year}-${month}-${day}`;
+}
+
 export default function App() {
 	const [patients, setPatients] = useState([]);
 	const [loading, setLoading] = useState(true);
 	const [search, setSearch] = useState("");
 	const [onlyWithBalance, setOnlyWithBalance] = useState(false);
+	const [agendaTab, setAgendaTab] = useState("today"); // "today" | "upcoming" | "all"
 
 	// Κατάσταση φόρμας νέου ασθενή
 	const [fullName, setFullName] = useState("");
@@ -109,6 +119,39 @@ export default function App() {
 
 		return () => unsubscribe();
 	}, []);
+
+	const todayStr = getLocalTodayString();
+
+	// Συγκέντρωση όλων των ραντεβού από όλους τους ασθενείς
+	const allAppointments = patients.flatMap((patient) => {
+		const visitsList = Array.isArray(patient.visits) ? patient.visits : [];
+		return visitsList
+			.filter((v) => v.status !== "Ακυρώθηκε" && v.date)
+			.map((v) => ({
+				...v,
+				patientId: patient.id,
+				patientName: patient.fullName || "Χωρίς όνομα",
+				patientPhone: patient.phone || "",
+				datePart: String(v.date).slice(0, 10)
+			}));
+	});
+
+	const todayAppointments = allAppointments
+		.filter((a) => a.datePart === todayStr)
+		.sort((a, b) => (a.date || "").localeCompare(b.date || ""));
+
+	const upcomingAppointments = allAppointments
+		.filter((a) => a.datePart > todayStr)
+		.sort((a, b) => (a.date || "").localeCompare(b.date || ""));
+
+	const visibleAppointments =
+		agendaTab === "today"
+			? todayAppointments
+			: agendaTab === "upcoming"
+			? upcomingAppointments
+			: [...todayAppointments, ...upcomingAppointments].sort((a, b) =>
+					(a.date || "").localeCompare(b.date || "")
+			  );
 
 	// Πελάτες με θετικό υπόλοιπο (τι σου χρωστάει ο καθένας)
 	const debtors = patients
@@ -167,6 +210,13 @@ export default function App() {
 			medicalHistory: patient.medicalHistory || "",
 			notes: patient.notes || ""
 		});
+	}
+
+	function handleSelectPatientById(patientId) {
+		const found = patients.find((p) => p.id === patientId);
+		if (found) {
+			handleSelectPatient(found);
+		}
 	}
 
 	function handleStartEdit() {
@@ -337,7 +387,7 @@ export default function App() {
 
 	return (
 		<main style={{ maxWidth: "1180px", margin: "28px auto", padding: "0 16px", fontFamily: "sans-serif", color: "#1f2937" }}>
-			<header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px", marginBottom: "24px", borderBottom: "1px solid #e5e7eb", paddingBottom: "16px" }}>
+			<header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px", marginBottom: "20px", borderBottom: "1px solid #e5e7eb", paddingBottom: "16px" }}>
 				<div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
 					<Stethoscope size={28} color="#0284c7" />
 					<h1 style={{ margin: 0, fontSize: "24px" }}>Οδοντιατρείο — Καρτέλες, Ραντεβού & Θεραπείες</h1>
@@ -354,6 +404,122 @@ export default function App() {
 					</div>
 				</div>
 			</header>
+
+			{/* Ενότητα: Σημερινά & Επερχόμενα Ραντεβού */}
+			<section style={{ marginBottom: "24px", padding: "16px", backgroundColor: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: "10px" }}>
+				<div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px", marginBottom: "12px" }}>
+					<h2 style={{ margin: 0, fontSize: "16px", color: "#0f172a", display: "flex", alignItems: "center", gap: "7px" }}>
+						<CalendarClock size={18} color="#0284c7" />
+						Πρόγραμμα Ραντεβού Ιατρείου
+					</h2>
+
+					<div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+						<button
+							type="button"
+							onClick={() => setAgendaTab("today")}
+							style={{
+								...secondaryButtonStyle,
+								backgroundColor: agendaTab === "today" ? "#0284c7" : "#fff",
+								color: agendaTab === "today" ? "#fff" : "#0f172a",
+								borderColor: agendaTab === "today" ? "#0284c7" : "#cbd5e1"
+							}}
+						>
+							Σημερινά ({todayAppointments.length})
+						</button>
+						<button
+							type="button"
+							onClick={() => setAgendaTab("upcoming")}
+							style={{
+								...secondaryButtonStyle,
+								backgroundColor: agendaTab === "upcoming" ? "#0284c7" : "#fff",
+								color: agendaTab === "upcoming" ? "#fff" : "#0f172a",
+								borderColor: agendaTab === "upcoming" ? "#0284c7" : "#cbd5e1"
+							}}
+						>
+							Επερχόμενα ({upcomingAppointments.length})
+						</button>
+						<button
+							type="button"
+							onClick={() => setAgendaTab("all")}
+							style={{
+								...secondaryButtonStyle,
+								backgroundColor: agendaTab === "all" ? "#0284c7" : "#fff",
+								color: agendaTab === "all" ? "#fff" : "#0f172a",
+								borderColor: agendaTab === "all" ? "#0284c7" : "#cbd5e1"
+							}}
+						>
+							Όλα ({todayAppointments.length + upcomingAppointments.length})
+						</button>
+					</div>
+				</div>
+
+				{visibleAppointments.length === 0 ? (
+					<p style={{ margin: 0, fontSize: "13px", color: "#64748b" }}>
+						{agendaTab === "today"
+							? "Δεν υπάρχουν καταχωρημένα ραντεβού για σήμερα."
+							: agendaTab === "upcoming"
+							? "Δεν υπάρχουν επερχόμενα ραντεβού."
+							: "Δεν υπάρχουν καταχωρημένα ραντεβού."}
+					</p>
+				) : (
+					<div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(270px, 1fr))", gap: "10px" }}>
+						{visibleAppointments.map((appt) => {
+							const formattedDate = appt.date ? appt.date.replace("T", " ") : "";
+							const isToday = appt.datePart === todayStr;
+
+							return (
+								<div
+									key={`${appt.patientId}-${appt.id}`}
+									style={{
+										display: "flex",
+										justifyContent: "space-between",
+										alignItems: "center",
+										gap: "8px",
+										padding: "10px 12px",
+										backgroundColor: "#fff",
+										border: isToday ? "1px solid #7dd3fc" : "1px solid #e2e8f0",
+										borderRadius: "8px"
+									}}
+								>
+									<div style={{ display: "grid", gap: "2px" }}>
+										<div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
+											<strong style={{ fontSize: "14px", color: "#0f172a" }}>{appt.patientName}</strong>
+											<span
+												style={{
+													fontSize: "11px",
+													fontWeight: "700",
+													padding: "1px 6px",
+													borderRadius: "999px",
+													backgroundColor: isToday ? "#e0f2fe" : "#f1f5f9",
+													color: isToday ? "#0369a1" : "#475569"
+												}}
+											>
+												{isToday ? "Σήμερα" : formattedDate}
+											</span>
+										</div>
+										<div style={{ fontSize: "12px", color: "#334155" }}>
+											{appt.treatment}
+											{appt.tooth ? ` · Δόντι ${appt.tooth}` : ""}
+										</div>
+										<div style={{ fontSize: "12px", color: "#64748b" }}>
+											{formattedDate}
+											{appt.patientPhone ? ` · ${appt.patientPhone}` : ""}
+										</div>
+									</div>
+
+									<button
+										type="button"
+										onClick={() => handleSelectPatientById(appt.patientId)}
+										style={secondaryButtonStyle}
+									>
+										Καρτέλα
+									</button>
+								</div>
+							);
+						})}
+					</div>
+				)}
+			</section>
 
 			<div style={{ display: "grid", gridTemplateColumns: "minmax(300px, 370px) 1fr", gap: "24px", alignItems: "start" }}>
 				{/* Αριστερή Στήλη: Υπόλοιπα Πελατών, Νέος Ασθενής & Λίστα */}
