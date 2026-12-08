@@ -1,45 +1,62 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { UserPlus, Search, Trash2, Stethoscope } from "lucide-react";
+import {
+	collection,
+	addDoc,
+	deleteDoc,
+	doc,
+	onSnapshot,
+	query,
+	orderBy
+} from "firebase/firestore";
+import { db } from "./firebase.js";
 
 export default function App() {
-	const [patients, setPatients] = useState([
-		{
-			id: 1,
-			fullName: "Γιώργος Παπαδόπουλος",
-			phone: "6900000000",
-			notes: "Καθαρισμός & έλεγχος"
-		}
-	]);
+	const [patients, setPatients] = useState([]);
 	const [fullName, setFullName] = useState("");
 	const [phone, setPhone] = useState("");
 	const [notes, setNotes] = useState("");
 	const [search, setSearch] = useState("");
+	const [loading, setLoading] = useState(true);
 
-	function handleAddPatient(e) {
+	useEffect(() => {
+		const q = query(collection(db, "patients"), orderBy("createdAt", "desc"));
+		const unsubscribe = onSnapshot(q, (snapshot) => {
+			const rows = snapshot.docs.map((item) => ({
+				id: item.id,
+				...item.data()
+			}));
+			setPatients(rows);
+			setLoading(false);
+		});
+
+		return () => unsubscribe();
+	}, []);
+
+	async function handleAddPatient(e) {
 		e.preventDefault();
 		if (!fullName.trim()) return;
 
-		const newPatient = {
-			id: Date.now(),
+		await addDoc(collection(db, "patients"), {
 			fullName: fullName.trim(),
 			phone: phone.trim(),
-			notes: notes.trim()
-		};
+			notes: notes.trim(),
+			createdAt: Date.now()
+		});
 
-		setPatients((prev) => [newPatient, ...prev]);
 		setFullName("");
 		setPhone("");
 		setNotes("");
 	}
 
-	function handleDelete(id) {
-		setPatients((prev) => prev.filter((item) => item.id !== id));
+	async function handleDelete(id) {
+		await deleteDoc(doc(db, "patients", id));
 	}
 
 	const filteredPatients = patients.filter(
 		(p) =>
-			p.fullName.toLowerCase().includes(search.toLowerCase()) ||
-			p.phone.includes(search)
+			(p.fullName || "").toLowerCase().includes(search.toLowerCase()) ||
+			(p.phone || "").includes(search)
 	);
 
 	return (
@@ -89,29 +106,33 @@ export default function App() {
 				/>
 			</div>
 
-			<div style={{ display: "grid", gap: "10px" }}>
-				{filteredPatients.map((patient) => (
-					<div
-						key={patient.id}
-						style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "12px 16px", border: "1px solid #e5e5e5", borderRadius: "8px" }}
-					>
-						<div>
-							<strong>{patient.fullName}</strong>
-							{patient.phone && <div>Τηλ: {patient.phone}</div>}
-							{patient.notes && <div style={{ color: "#555", fontSize: "14px" }}>{patient.notes}</div>}
-						</div>
-						<button
-							type="button"
-							onClick={() => handleDelete(patient.id)}
-							title="Διαγραφή"
-							style={{ padding: "8px", cursor: "pointer" }}
+			{loading ? (
+				<p>Φόρτωση ασθενών από τη βάση...</p>
+			) : (
+				<div style={{ display: "grid", gap: "10px" }}>
+					{filteredPatients.map((patient) => (
+						<div
+							key={patient.id}
+							style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "12px 16px", border: "1px solid #e5e5e5", borderRadius: "8px" }}
 						>
-							<Trash2 size={16} />
-						</button>
-					</div>
-				))}
-				{filteredPatients.length === 0 && <p>Δεν βρέθηκαν ασθενείς.</p>}
-			</div>
+							<div>
+								<strong>{patient.fullName}</strong>
+								{patient.phone && <div>Τηλ: {patient.phone}</div>}
+								{patient.notes && <div style={{ color: "#555", fontSize: "14px" }}>{patient.notes}</div>}
+							</div>
+							<button
+								type="button"
+								onClick={() => handleDelete(patient.id)}
+								title="Διαγραφή"
+								style={{ padding: "8px", cursor: "pointer" }}
+							>
+								<Trash2 size={16} />
+							</button>
+						</div>
+					))}
+					{filteredPatients.length === 0 && <p>Δεν βρέθηκαν ασθενείς.</p>}
+				</div>
+			)}
 		</main>
 	);
 }
