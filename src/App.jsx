@@ -115,7 +115,7 @@ export default function App() {
 	const [loading, setLoading] = useState(true);
 	const [search, setSearch] = useState("");
 	const [onlyWithBalance, setOnlyWithBalance] = useState(false);
-	const [agendaTab, setAgendaTab] = useState("today"); // "today" | "upcoming" | "all"
+	const [agendaTab, setAgendaTab] = useState("today");
 
 	// Κατάσταση φόρμας νέου ασθενή
 	const [fullName, setFullName] = useState("");
@@ -124,6 +124,7 @@ export default function App() {
 	const [allergies, setAllergies] = useState("");
 	const [medicalHistory, setMedicalHistory] = useState("");
 	const [notes, setNotes] = useState("");
+	const [doctorNotes, setDoctorNotes] = useState("");
 
 	// Κατάσταση επιλεγμένης καρτέλας & επεξεργασίας στοιχείων ασθενή
 	const [selectedId, setSelectedId] = useState(null);
@@ -134,7 +135,8 @@ export default function App() {
 		birthDate: "",
 		allergies: "",
 		medicalHistory: "",
-		notes: ""
+		notes: "",
+		doctorNotes: ""
 	});
 
 	// Κατάσταση νέου ραντεβού / θεραπείας / χρέωσης
@@ -191,7 +193,6 @@ export default function App() {
 
 	const todayStr = getLocalTodayString();
 
-	// Συγκέντρωση όλων των ραντεβού από όλους τους ασθενείς
 	const allAppointments = patients.flatMap((patient) => {
 		const visitsList = Array.isArray(patient.visits) ? patient.visits : [];
 		return visitsList
@@ -222,7 +223,6 @@ export default function App() {
 					(a.date || "").localeCompare(b.date || "")
 			  );
 
-	// Πελάτες με θετικό υπόλοιπο (τι σου χρωστάει ο καθένας)
 	const debtors = patients
 		.map((p) => ({ ...p, balance: getPatientBalance(p) }))
 		.filter((p) => p.balance > 0)
@@ -239,7 +239,6 @@ export default function App() {
 		? [...selectedPatient.xrayImages].sort((a, b) => (b.date || "").localeCompare(a.date || ""))
 		: [];
 
-	// Οικονομικά σύνολα επιλεγμένου ασθενή
 	const totalCharged = patientVisits.reduce((sum, v) => sum + (Number(v.cost) || 0), 0);
 	const totalPaid = patientVisits.reduce((sum, v) => sum + (Number(v.paid) || 0), 0);
 	const balance = totalCharged - totalPaid;
@@ -255,6 +254,7 @@ export default function App() {
 			allergies: allergies.trim(),
 			medicalHistory: medicalHistory.trim(),
 			notes: notes.trim(),
+			doctorNotes: doctorNotes.trim(),
 			visits: [],
 			xrayImages: [],
 			createdAt: Date.now()
@@ -266,6 +266,7 @@ export default function App() {
 		setAllergies("");
 		setMedicalHistory("");
 		setNotes("");
+		setDoctorNotes("");
 
 		setSelectedId(docRef.id);
 		setIsEditing(false);
@@ -282,7 +283,8 @@ export default function App() {
 			birthDate: patient.birthDate || "",
 			allergies: patient.allergies || "",
 			medicalHistory: patient.medicalHistory || "",
-			notes: patient.notes || ""
+			notes: patient.notes || "",
+			doctorNotes: patient.doctorNotes || ""
 		});
 	}
 
@@ -301,7 +303,8 @@ export default function App() {
 			birthDate: selectedPatient.birthDate || "",
 			allergies: selectedPatient.allergies || "",
 			medicalHistory: selectedPatient.medicalHistory || "",
-			notes: selectedPatient.notes || ""
+			notes: selectedPatient.notes || "",
+			doctorNotes: selectedPatient.doctorNotes || ""
 		});
 		setIsEditing(true);
 	}
@@ -318,6 +321,7 @@ export default function App() {
 			allergies: editForm.allergies.trim(),
 			medicalHistory: editForm.medicalHistory.trim(),
 			notes: editForm.notes.trim(),
+			doctorNotes: editForm.doctorNotes.trim(),
 			updatedAt: Date.now()
 		});
 
@@ -522,14 +526,13 @@ export default function App() {
 						</h1>
 						<div style={{ fontSize: "12px", color: "#64748b", marginTop: "2px" }}>
 							{isDoctorView
-								? "Κλινική καρτέλα, ιστορικό, πράξεις & ακτινογραφίες"
+								? "Κλινική καρτέλα, ιστορικό, παρατηρήσεις ιατρού, πράξεις & ακτινογραφίες"
 								: "Ραντεβού, υπόλοιπα πελατών, χρεώσεις & πληρωμές"}
 						</div>
 					</div>
 				</div>
 
 				<div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
-					{/* Διακόπτης Προφίλ */}
 					<div
 						role="group"
 						aria-label="Επιλογή προφίλ χρήστη"
@@ -584,7 +587,6 @@ export default function App() {
 						</button>
 					</div>
 
-					{/* Συνολικές Οφειλές */}
 					<div style={{ display: "flex", alignItems: "center", gap: "10px", padding: "8px 14px", borderRadius: "10px", backgroundColor: totalClinicReceivables > 0 ? "#fffbeb" : "#f8fafc", border: totalClinicReceivables > 0 ? "1px solid #fde68a" : "1px solid #e2e8f0" }}>
 						<Wallet size={18} color={totalClinicReceivables > 0 ? "#b45309" : "#64748b"} />
 						<div style={{ fontSize: "13px" }}>
@@ -598,7 +600,6 @@ export default function App() {
 				</div>
 			</header>
 
-			{/* Πρόγραμμα Ραντεβού Ιατρείου (Κύρια αρμοδιότητα Γραμματείας, διαθέσιμη και με κουμπί Καρτέλα) */}
 			{!isDoctorView && (
 				<section style={{ marginBottom: "24px", padding: "16px", backgroundColor: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: "10px" }}>
 					<div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px", marginBottom: "12px" }}>
@@ -719,7 +720,6 @@ export default function App() {
 			<div style={{ display: "grid", gridTemplateColumns: "minmax(300px, 370px) 1fr", gap: "24px", alignItems: "start" }}>
 				{/* Αριστερή Στήλη */}
 				<section style={{ display: "grid", gap: "18px" }}>
-					{/* Στη Γραμματεία: Υπόλοιπα Πελατών */}
 					{!isDoctorView && (
 						<div style={{ padding: "14px 16px", backgroundColor: "#fffbeb", border: "1px solid #fde68a", borderRadius: "10px" }}>
 							<div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px" }}>
@@ -768,7 +768,6 @@ export default function App() {
 						</div>
 					)}
 
-					{/* Στη Γραμματεία: Φόρμα Νέου Ασθενή */}
 					{!isDoctorView && (
 						<form onSubmit={handleAddPatient} style={{ display: "grid", gap: "10px", padding: "16px", backgroundColor: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: "10px" }}>
 							<h2 style={{ margin: "0 0 4px 0", fontSize: "16px", color: "#0f172a" }}>Νέος Ασθενής</h2>
@@ -816,7 +815,7 @@ export default function App() {
 								style={inputStyle}
 							/>
 							<textarea
-								placeholder="Οδοντιατρικές παρατηρήσεις"
+								placeholder="Παρατηρήσεις γραμματείας"
 								value={notes}
 								onChange={(e) => setNotes(e.target.value)}
 								rows={2}
@@ -829,7 +828,6 @@ export default function App() {
 						</form>
 					)}
 
-					{/* Αναζήτηση & Λίστα Ασθενών (κοινή και για τα δύο προφίλ) */}
 					<div>
 						<div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "8px", padding: "0 10px", border: "1px solid #cbd5e1", borderRadius: "8px", backgroundColor: "#fff" }}>
 							<Search size={18} color="#64748b" />
@@ -929,7 +927,7 @@ export default function App() {
 							<FileText size={36} style={{ marginBottom: "8px", opacity: 0.5 }} />
 							<p style={{ margin: 0 }}>
 								{isDoctorView
-									? "Επιλέξτε έναν ασθενή από τη λίστα αριστερά για το ιατρικό ιστορικό, τις πράξεις και τις ακτινογραφίες του."
+									? "Επιλέξτε έναν ασθενή από τη λίστα αριστερά για το ιατρικό ιστορικό, τις παρατηρήσεις ιατρού, τις πράξεις και τις ακτινογραφίες του."
 									: "Επιλέξτε έναν ασθενή από τη λίστα αριστερά ή από τα Υπόλοιπα Πελατών για ραντεβού, χρεώσεις και πληρωμές."}
 							</p>
 						</div>
@@ -996,15 +994,28 @@ export default function App() {
 								/>
 							</label>
 
-							<label style={labelStyle}>
-								Οδοντιατρικές Παρατηρήσεις
-								<textarea
-									rows={3}
-									value={editForm.notes}
-									onChange={(e) => setEditForm({ ...editForm, notes: e.target.value })}
-									style={inputStyle}
-								/>
-							</label>
+							{!isDoctorView ? (
+								<label style={labelStyle}>
+									Παρατηρήσεις Γραμματείας
+									<textarea
+										rows={3}
+										value={editForm.notes}
+										onChange={(e) => setEditForm({ ...editForm, notes: e.target.value })}
+										style={inputStyle}
+									/>
+								</label>
+							) : (
+								<label style={labelStyle}>
+									Παρατηρήσεις Ιατρού (Κλινικές Σημειώσεις)
+									<textarea
+										rows={4}
+										placeholder="Κλινικές παρατηρήσεις, διάγνωση, οδηγίες ή πλάνο θεραπείας του γιατρού..."
+										value={editForm.doctorNotes}
+										onChange={(e) => setEditForm({ ...editForm, doctorNotes: e.target.value })}
+										style={inputStyle}
+									/>
+								</label>
+							)}
 
 							<button type="submit" style={primaryButtonStyle}>
 								<Save size={18} />
@@ -1032,44 +1043,66 @@ export default function App() {
 								</button>
 							</div>
 
-							{/* Ιατρικά Στοιχεία & Αλλεργίες (προβάλλονται στο προφίλ Ιατρού) */}
+							{/* Κλινικά Στοιχεία & Παρατηρήσεις Ιατρού */}
 							{isDoctorView && (
-								<div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "10px" }}>
-									<div
-										style={{
-											padding: "10px 12px",
-											borderRadius: "8px",
-											backgroundColor: selectedPatient.allergies ? "#fef2f2" : "#f8fafc",
-											border: selectedPatient.allergies ? "1px solid #fecaca" : "1px solid #e2e8f0"
-										}}
-									>
-										<div style={{ display: "flex", alignItems: "center", gap: "6px", fontWeight: "bold", fontSize: "13px", color: selectedPatient.allergies ? "#b91c1c" : "#475569", marginBottom: "4px" }}>
-											<AlertTriangle size={15} />
-											Αλλεργίες
+								<div style={{ display: "grid", gap: "12px" }}>
+									<div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "10px" }}>
+										<div
+											style={{
+												padding: "10px 12px",
+												borderRadius: "8px",
+												backgroundColor: selectedPatient.allergies ? "#fef2f2" : "#f8fafc",
+												border: selectedPatient.allergies ? "1px solid #fecaca" : "1px solid #e2e8f0"
+											}}
+										>
+											<div style={{ display: "flex", alignItems: "center", gap: "6px", fontWeight: "bold", fontSize: "13px", color: selectedPatient.allergies ? "#b91c1c" : "#475569", marginBottom: "4px" }}>
+												<AlertTriangle size={15} />
+												Αλλεργίες
+											</div>
+											<div style={{ fontSize: "13px", color: selectedPatient.allergies ? "#7f1d1d" : "#64748b" }}>
+												{selectedPatient.allergies || "Καμία γνωστή αλλεργία."}
+											</div>
 										</div>
-										<div style={{ fontSize: "13px", color: selectedPatient.allergies ? "#7f1d1d" : "#64748b" }}>
-											{selectedPatient.allergies || "Καμία γνωστή αλλεργία."}
+
+										<div style={{ padding: "10px 12px", borderRadius: "8px", backgroundColor: "#f8fafc", border: "1px solid #e2e8f0" }}>
+											<div style={{ display: "flex", alignItems: "center", gap: "6px", fontWeight: "bold", fontSize: "13px", color: "#0f172a", marginBottom: "4px" }}>
+												<HeartPulse size={15} color="#0f766e" />
+												Ιατρικό Ιστορικό
+											</div>
+											<div style={{ fontSize: "13px", color: "#334155", whiteSpace: "pre-wrap" }}>
+												{selectedPatient.medicalHistory || "Χωρίς καταχωρημένο ιστορικό."}
+											</div>
 										</div>
 									</div>
 
-									<div style={{ padding: "10px 12px", borderRadius: "8px", backgroundColor: "#f8fafc", border: "1px solid #e2e8f0" }}>
-										<div style={{ display: "flex", alignItems: "center", gap: "6px", fontWeight: "bold", fontSize: "13px", color: "#0f172a", marginBottom: "4px" }}>
-											<HeartPulse size={15} color="#0f766e" />
-											Ιατρικό Ιστορικό
+									{/* Ξεχωριστό πεδίο Παρατηρήσεων Ιατρού */}
+									<div style={{ padding: "12px 14px", borderRadius: "8px", backgroundColor: "#f0fdfa", border: "1px solid #99f6e4" }}>
+										<div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "6px" }}>
+											<div style={{ display: "flex", alignItems: "center", gap: "6px", fontWeight: "bold", fontSize: "14px", color: "#0f766e" }}>
+												<Stethoscope size={16} />
+												Παρατηρήσεις Ιατρού
+											</div>
+											<button type="button" onClick={handleStartEdit} style={secondaryButtonStyle}>
+												<Edit3 size={13} />
+												Επεξεργασία
+											</button>
 										</div>
-										<div style={{ fontSize: "13px", color: "#334155", whiteSpace: "pre-wrap" }}>
-											{selectedPatient.medicalHistory || "Χωρίς καταχωρημένο ιστορικό."}
+										<div style={{ fontSize: "13px", color: "#134e4a", whiteSpace: "pre-wrap" }}>
+											{selectedPatient.doctorNotes || "Δεν έχουν καταχωρηθεί παρατηρήσεις από τον ιατρό."}
 										</div>
 									</div>
+								</div>
+							)}
 
-									<div style={{ padding: "10px 12px", borderRadius: "8px", backgroundColor: "#f8fafc", border: "1px solid #e2e8f0" }}>
-										<div style={{ display: "flex", alignItems: "center", gap: "6px", fontWeight: "bold", fontSize: "13px", color: "#0f172a", marginBottom: "4px" }}>
-											<FileText size={15} color="#0f766e" />
-											Παρατηρήσεις
-										</div>
-										<div style={{ fontSize: "13px", color: "#334155", whiteSpace: "pre-wrap" }}>
-											{selectedPatient.notes || "Χωρίς παρατηρήσεις."}
-										</div>
+							{/* Σημειώσεις Γραμματείας (προβάλλονται στο προφίλ Γραμματείας) */}
+							{!isDoctorView && selectedPatient.notes && (
+								<div style={{ padding: "10px 12px", borderRadius: "8px", backgroundColor: "#f8fafc", border: "1px solid #e2e8f0" }}>
+									<div style={{ display: "flex", alignItems: "center", gap: "6px", fontWeight: "bold", fontSize: "13px", color: "#0f172a", marginBottom: "4px" }}>
+										<FileText size={15} color="#0284c7" />
+										Παρατηρήσεις Γραμματείας
+									</div>
+									<div style={{ fontSize: "13px", color: "#334155", whiteSpace: "pre-wrap" }}>
+										{selectedPatient.notes}
 									</div>
 								</div>
 							)}
@@ -1193,7 +1226,7 @@ export default function App() {
 								</>
 							)}
 
-							{/* Ιστορικό Ραντεβού / Πράξεων (οικονομικά στη Γραμματεία, κλινικά στον Ιατρό) */}
+							{/* Ιστορικό Ραντεβού / Πράξεων */}
 							<div>
 								<h3 style={{ margin: "0 0 10px 0", fontSize: "16px", color: "#0f172a" }}>
 									{isDoctorView
