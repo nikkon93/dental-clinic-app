@@ -42,6 +42,35 @@ const TREATMENT_PRESETS = [
 	"Λεύκανση"
 ];
 
+function formatDateGreek(dateStr) {
+	if (!dateStr) return "";
+	const cleanDate = String(dateStr).slice(0, 10);
+	const parts = cleanDate.split("-");
+	if (parts.length !== 3) return dateStr;
+	const [year, month, day] = parts;
+	if (!year || !month || !day) return dateStr;
+	return `${day}-${month}-${year}`;
+}
+
+function formatDateTimeGreek(dateTimeStr) {
+	if (!dateTimeStr) return "Χωρίς ημερομηνία";
+	const str = String(dateTimeStr);
+	const [datePart, timePart] = str.includes("T") ? str.split("T") : str.split(" ");
+	const formattedDate = formatDateGreek(datePart);
+	const cleanTime = timePart ? timePart.slice(0, 5) : "";
+	return cleanTime ? `${formattedDate} ${cleanTime}` : formattedDate;
+}
+
+function getLocalNowInputValue() {
+	const now = new Date();
+	const year = now.getFullYear();
+	const month = String(now.getMonth() + 1).padStart(2, "0");
+	const day = String(now.getDate()).padStart(2, "0");
+	const hours = String(now.getHours()).padStart(2, "0");
+	const minutes = String(now.getMinutes()).padStart(2, "0");
+	return `${year}-${month}-${day}T${hours}:${minutes}`;
+}
+
 function getPatientBalance(patient) {
 	const visitsList = Array.isArray(patient?.visits) ? patient.visits : [];
 	return visitsList.reduce(
@@ -86,7 +115,7 @@ export default function App() {
 	});
 
 	// Κατάσταση νέου ραντεβού / θεραπείας / χρέωσης
-	const [visitDate, setVisitDate] = useState(() => new Date().toISOString().slice(0, 16));
+	const [visitDate, setVisitDate] = useState(() => getLocalNowInputValue());
 	const [treatment, setTreatment] = useState("");
 	const [tooth, setTooth] = useState("");
 	const [status, setStatus] = useState("Προγραμματισμένο");
@@ -410,7 +439,7 @@ export default function App() {
 				<div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px", marginBottom: "12px" }}>
 					<h2 style={{ margin: 0, fontSize: "16px", color: "#0f172a", display: "flex", alignItems: "center", gap: "7px" }}>
 						<CalendarClock size={18} color="#0284c7" />
-						Πρόγραμμα Ραντεβού Ιατρείου
+						Πρόγραμμα Ραντεβού Ιατρείου ({formatDateGreek(todayStr)})
 					</h2>
 
 					<div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
@@ -464,7 +493,7 @@ export default function App() {
 				) : (
 					<div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(270px, 1fr))", gap: "10px" }}>
 						{visibleAppointments.map((appt) => {
-							const formattedDate = appt.date ? appt.date.replace("T", " ") : "";
+							const formattedDateTime = formatDateTimeGreek(appt.date);
 							const isToday = appt.datePart === todayStr;
 
 							return (
@@ -494,7 +523,7 @@ export default function App() {
 													color: isToday ? "#0369a1" : "#475569"
 												}}
 											>
-												{isToday ? "Σήμερα" : formattedDate}
+												{isToday ? "Σήμερα" : formatDateGreek(appt.datePart)}
 											</span>
 										</div>
 										<div style={{ fontSize: "12px", color: "#334155" }}>
@@ -502,7 +531,7 @@ export default function App() {
 											{appt.tooth ? ` · Δόντι ${appt.tooth}` : ""}
 										</div>
 										<div style={{ fontSize: "12px", color: "#64748b" }}>
-											{formattedDate}
+											{formattedDateTime}
 											{appt.patientPhone ? ` · ${appt.patientPhone}` : ""}
 										</div>
 									</div>
@@ -591,12 +620,17 @@ export default function App() {
 							/>
 							<input
 								type="date"
-								title="Ημερομηνία Γέννησης"
+								title="Ημερομηνία Γέννησης (dd-mm-yyyy)"
 								value={birthDate}
 								onChange={(e) => setBirthDate(e.target.value)}
 								style={inputStyle}
 							/>
 						</div>
+						{birthDate && (
+							<div style={{ fontSize: "12px", color: "#475569" }}>
+								Ημ. γέννησης: <strong>{formatDateGreek(birthDate)}</strong>
+							</div>
+						)}
 						<input
 							type="text"
 							placeholder="Αλλεργίες (π.χ. Πενικιλίνη, Λάτεξ)"
@@ -751,7 +785,7 @@ export default function App() {
 									/>
 								</label>
 								<label style={labelStyle}>
-									Ημερομηνία Γέννησης
+									Ημερομηνία Γέννησης ({editForm.birthDate ? formatDateGreek(editForm.birthDate) : "dd-mm-yyyy"})
 									<input
 										type="date"
 										value={editForm.birthDate}
@@ -808,7 +842,7 @@ export default function App() {
 											<Phone size={14} /> {selectedPatient.phone || "Δεν έχει καταχωρηθεί"}
 										</span>
 										<span style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
-											<Calendar size={14} /> {selectedPatient.birthDate || "Χωρίς ημ. γέννησης"}
+											<Calendar size={14} /> {selectedPatient.birthDate ? formatDateGreek(selectedPatient.birthDate) : "Χωρίς ημ. γέννησης"}
 										</span>
 									</div>
 								</div>
@@ -883,7 +917,7 @@ export default function App() {
 
 								<div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: "8px" }}>
 									<label style={labelStyle}>
-										Ημερομηνία & Ώρα
+										Ημερομηνία & Ώρα ({formatDateTimeGreek(visitDate)})
 										<input
 											type="datetime-local"
 											value={visitDate}
@@ -990,7 +1024,7 @@ export default function App() {
 											const vCost = Number(visit.cost) || 0;
 											const vPaid = Number(visit.paid) || 0;
 											const vDue = vCost - vPaid;
-											const formattedDate = visit.date ? visit.date.replace("T", " ") : "Χωρίς ημερομηνία";
+											const formattedDateTime = formatDateTimeGreek(visit.date);
 											const isEditingThisVisit = editingVisitId === visit.id;
 
 											const badgeStyle =
@@ -1016,7 +1050,7 @@ export default function App() {
 													>
 														<div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: "8px" }}>
 															<label style={labelStyle}>
-																Ημερομηνία & Ώρα
+																Ημερομηνία & Ώρα ({formatDateTimeGreek(visitEditForm.date)})
 																<input
 																	type="datetime-local"
 																	value={visitEditForm.date}
@@ -1134,7 +1168,7 @@ export default function App() {
 
 														<div style={{ display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap", fontSize: "13px", color: "#475569" }}>
 															<span style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
-																<Clock size={13} /> {formattedDate}
+																<Clock size={13} /> {formattedDateTime}
 															</span>
 															<span style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
 																<Euro size={13} /> Χρέωση: <strong>{vCost.toFixed(2)}€</strong> | Πληρώθηκε: <strong>{vPaid.toFixed(2)}€</strong>
