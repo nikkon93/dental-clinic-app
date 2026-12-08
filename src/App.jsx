@@ -1,4 +1,4 @@
-import { useState } from "react";
+import React, { useState } from "react";
 import { UserPlus, Search, Trash2, Stethoscope } from "lucide-react";
 
 export default function App() {
