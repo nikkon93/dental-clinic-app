@@ -74,6 +74,18 @@ export default function App() {
 	const [paid, setPaid] = useState("");
 	const [visitNotes, setVisitNotes] = useState("");
 
+	// Κατάσταση επεξεργασίας υπάρχουσας εγγραφής χρέωσης / πίστωσης
+	const [editingVisitId, setEditingVisitId] = useState(null);
+	const [visitEditForm, setVisitEditForm] = useState({
+		date: "",
+		treatment: "",
+		tooth: "",
+		status: "Προγραμματισμένο",
+		cost: "0",
+		paid: "0",
+		notes: ""
+	});
+
 	useEffect(() => {
 		const q = query(collection(db, "patients"), orderBy("createdAt", "desc"));
 		const unsubscribe = onSnapshot(q, (snapshot) => {
@@ -122,11 +134,13 @@ export default function App() {
 
 		setSelectedId(docRef.id);
 		setIsEditing(false);
+		setEditingVisitId(null);
 	}
 
 	function handleSelectPatient(patient) {
 		setSelectedId(patient.id);
 		setIsEditing(false);
+		setEditingVisitId(null);
 		setEditForm({
 			fullName: patient.fullName || "",
 			phone: patient.phone || "",
@@ -203,6 +217,47 @@ export default function App() {
 		setVisitNotes("");
 	}
 
+	function handleStartVisitEdit(visit) {
+		setEditingVisitId(visit.id);
+		setVisitEditForm({
+			date: visit.date || "",
+			treatment: visit.treatment || "",
+			tooth: visit.tooth || "",
+			status: visit.status || "Προγραμματισμένο",
+			cost: String(Number(visit.cost) || 0),
+			paid: String(Number(visit.paid) || 0),
+			notes: visit.notes || ""
+		});
+	}
+
+	async function handleSaveVisitEdit(e, visitId) {
+		e.preventDefault();
+		if (!selectedPatient || !visitEditForm.treatment.trim()) return;
+
+		const existingVisits = Array.isArray(selectedPatient.visits) ? selectedPatient.visits : [];
+		const updatedVisits = existingVisits.map((v) =>
+			v.id === visitId
+				? {
+						...v,
+						date: visitEditForm.date,
+						treatment: visitEditForm.treatment.trim(),
+						tooth: visitEditForm.tooth.trim(),
+						status: visitEditForm.status,
+						cost: Math.max(0, Number(visitEditForm.cost) || 0),
+						paid: Math.max(0, Number(visitEditForm.paid) || 0),
+						notes: visitEditForm.notes.trim()
+				  }
+				: v
+		);
+
+		await updateDoc(doc(db, "patients", selectedPatient.id), {
+			visits: updatedVisits,
+			updatedAt: Date.now()
+		});
+
+		setEditingVisitId(null);
+	}
+
 	async function handleCompleteAndPayVisit(visitId) {
 		if (!selectedPatient) return;
 		const existingVisits = Array.isArray(selectedPatient.visits) ? selectedPatient.visits : [];
@@ -235,6 +290,10 @@ export default function App() {
 			visits: updatedVisits,
 			updatedAt: Date.now()
 		});
+
+		if (editingVisitId === visitId) {
+			setEditingVisitId(null);
+		}
 	}
 
 	async function handleDeletePatient(id) {
@@ -245,6 +304,7 @@ export default function App() {
 		if (selectedId === id) {
 			setSelectedId(null);
 			setIsEditing(false);
+			setEditingVisitId(null);
 		}
 	}
 
@@ -680,6 +740,7 @@ export default function App() {
 											const vPaid = Number(visit.paid) || 0;
 											const vDue = vCost - vPaid;
 											const formattedDate = visit.date ? visit.date.replace("T", " ") : "Χωρίς ημερομηνία";
+											const isEditingThisVisit = editingVisitId === visit.id;
 
 											const badgeStyle =
 												visit.status === "Ολοκληρώθηκε"
@@ -687,6 +748,110 @@ export default function App() {
 													: visit.status === "Ακυρώθηκε"
 													? { backgroundColor: "#fee2e2", color: "#991b1b" }
 													: { backgroundColor: "#e0f2fe", color: "#075985" };
+
+											if (isEditingThisVisit) {
+												return (
+													<form
+														key={visit.id}
+														onSubmit={(e) => handleSaveVisitEdit(e, visit.id)}
+														style={{
+															display: "grid",
+															gap: "8px",
+															padding: "12px",
+															border: "2px solid #0284c7",
+															borderRadius: "8px",
+															backgroundColor: "#f0f9ff"
+														}}
+													>
+														<div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: "8px" }}>
+															<label style={labelStyle}>
+																Ημερομηνία & Ώρα
+																<input
+																	type="datetime-local"
+																	value={visitEditForm.date}
+																	onChange={(e) => setVisitEditForm({ ...visitEditForm, date: e.target.value })}
+																	style={inputStyle}
+																/>
+															</label>
+															<label style={labelStyle}>
+																Θεραπεία / Πράξη *
+																<input
+																	type="text"
+																	value={visitEditForm.treatment}
+																	onChange={(e) => setVisitEditForm({ ...visitEditForm, treatment: e.target.value })}
+																	required
+																	style={inputStyle}
+																/>
+															</label>
+															<label style={labelStyle}>
+																Δόντι
+																<input
+																	type="text"
+																	value={visitEditForm.tooth}
+																	onChange={(e) => setVisitEditForm({ ...visitEditForm, tooth: e.target.value })}
+																	style={inputStyle}
+																/>
+															</label>
+														</div>
+
+														<div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))", gap: "8px" }}>
+															<label style={labelStyle}>
+																Κατάσταση
+																<select
+																	value={visitEditForm.status}
+																	onChange={(e) => setVisitEditForm({ ...visitEditForm, status: e.target.value })}
+																	style={inputStyle}
+																>
+																	<option value="Προγραμματισμένο">Προγραμματισμένο</option>
+																	<option value="Ολοκληρώθηκε">Ολοκληρώθηκε</option>
+																	<option value="Ακυρώθηκε">Ακυρώθηκε</option>
+																</select>
+															</label>
+															<label style={labelStyle}>
+																Χρέωση (€)
+																<input
+																	type="number"
+																	min="0"
+																	step="0.01"
+																	value={visitEditForm.cost}
+																	onChange={(e) => setVisitEditForm({ ...visitEditForm, cost: e.target.value })}
+																	style={inputStyle}
+																/>
+															</label>
+															<label style={labelStyle}>
+																Πληρώθηκε (€)
+																<input
+																	type="number"
+																	min="0"
+																	step="0.01"
+																	value={visitEditForm.paid}
+																	onChange={(e) => setVisitEditForm({ ...visitEditForm, paid: e.target.value })}
+																	style={inputStyle}
+																/>
+															</label>
+														</div>
+
+														<input
+															type="text"
+															placeholder="Σημειώσεις πράξης"
+															value={visitEditForm.notes}
+															onChange={(e) => setVisitEditForm({ ...visitEditForm, notes: e.target.value })}
+															style={inputStyle}
+														/>
+
+														<div style={{ display: "flex", justifyContent: "flex-end", gap: "8px" }}>
+															<button type="button" onClick={() => setEditingVisitId(null)} style={secondaryButtonStyle}>
+																<X size={14} />
+																Ακύρωση
+															</button>
+															<button type="submit" style={{ ...primaryButtonStyle, padding: "7px 12px", fontSize: "12px" }}>
+																<Save size={14} />
+																Αποθήκευση Χρέωσης/Πίστωσης
+															</button>
+														</div>
+													</form>
+												);
+											}
 
 											return (
 												<div
@@ -735,7 +900,16 @@ export default function App() {
 														)}
 													</div>
 
-													<div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+													<div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
+														<button
+															type="button"
+															onClick={() => handleStartVisitEdit(visit)}
+															title="Επεξεργασία χρέωσης / πίστωσης"
+															style={secondaryButtonStyle}
+														>
+															<Edit3 size={14} />
+															Επεξεργασία
+														</button>
 														{(visit.status !== "Ολοκληρώθηκε" || vDue > 0) && (
 															<button
 																type="button"
