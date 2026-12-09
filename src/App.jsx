@@ -1072,18 +1072,25 @@ export default function App() {
 		}
 	}
 
-	const filteredPatients = patients.filter((p) => {
-		const qLower = search.toLowerCase();
-		const matchesQuery =
-			(p.fullName || "").toLowerCase().includes(qLower) ||
-			(p.mobilePhone || "").includes(search) ||
-			(p.homePhone || "").includes(search) ||
-			(p.phone || "").includes(search) ||
-			(p.address || "").toLowerCase().includes(qLower) ||
-			(p.allergies || "").toLowerCase().includes(qLower);
-		const matchesBalance = !onlyWithBalance || getPatientBalance(p) > 0;
-		return matchesQuery && matchesBalance;
-	});
+	const trimmedSearch = search.trim().toLowerCase();
+	const hasSearchOrFilter = Boolean(trimmedSearch) || (!isDoctorView && onlyWithBalance);
+
+	const filteredPatients = hasSearchOrFilter
+		? patients
+				.filter((p) => {
+					const matchesQuery =
+						!trimmedSearch ||
+						(p.fullName || "").toLowerCase().includes(trimmedSearch) ||
+						(p.mobilePhone || "").includes(search.trim()) ||
+						(p.homePhone || "").includes(search.trim()) ||
+						(p.phone || "").includes(search.trim()) ||
+						(p.address || "").toLowerCase().includes(trimmedSearch) ||
+						(p.allergies || "").toLowerCase().includes(trimmedSearch);
+					const matchesBalance = !(!isDoctorView && onlyWithBalance) || getPatientBalance(p) > 0;
+					return matchesQuery && matchesBalance;
+				})
+				.slice(0, 30)
+		: [];
 
 	const isDoctorView = role === "doctor";
 
