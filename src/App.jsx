@@ -1519,74 +1519,78 @@ export default function App() {
 						)}
 
 						{loading ? (
-							<p style={{ color: "#64748b" }}>Φόρτωση ασθενών από τη βάση...</p>
-						) : (
-							<div style={{ display: "grid", gap: "8px" }}>
-								{filteredPatients.map((patient) => {
-									const isSelected = patient.id === selectedId;
-									const patientBalance = getPatientBalance(patient);
-									const primaryPhone = patient.mobilePhone || patient.homePhone || patient.phone || "";
+					<p style={{ color: "#64748b" }}>Φόρτωση ασθενών από τη βάση...</p>
+				) : !hasSearchOrFilter ? (
+					<p style={{ color: "#64748b", fontSize: "13px", padding: "12px 4px", margin: 0 }}>
+						Γράψτε στο πεδίο αναζήτησης για να βρείτε ασθενή ({patients.length} καταχωρημένοι).
+					</p>
+				) : (
+					<div style={{ display: "grid", gap: "8px" }}>
+						{filteredPatients.map((patient) => {
+							const isSelected = patient.id === selectedId;
+							const patientBalance = getPatientBalance(patient);
+							const primaryPhone = patient.mobilePhone || patient.homePhone || patient.phone || "";
 
-									return (
-										<div
-											key={patient.id}
-											onClick={() => handleSelectPatient(patient)}
-											style={{
-												display: "flex",
-												justifyContent: "space-between",
-												alignItems: "center",
-												padding: "12px 14px",
-												border: isSelected ? "2px solid #0284c7" : "1px solid #e2e8f0",
-												backgroundColor: isSelected ? "#f0f9ff" : "#fff",
-												borderRadius: "8px",
-												cursor: "pointer"
-											}}
-										>
-											<div>
-												<div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
-													<strong>{patient.fullName}</strong>
-													{patient.allergies && (
-														<span title={`Αλλεργίες: ${patient.allergies}`} style={{ display: "inline-flex", alignItems: "center", color: "#dc2626" }}>
-															<AlertTriangle size={15} />
-														</span>
-													)}
-													{!isDoctorView && patientBalance > 0 && (
-														<span style={{ fontSize: "11px", fontWeight: "700", backgroundColor: "#fef3c7", color: "#b45309", padding: "2px 6px", borderRadius: "999px" }}>
-															Χρωστάει: {patientBalance.toFixed(2)}€
-														</span>
-													)}
-												</div>
-												{(primaryPhone || patient.address) && (
-													<div style={{ fontSize: "13px", color: "#475569", marginTop: "2px" }}>
-														{primaryPhone ? `Τηλ: ${primaryPhone}` : ""}
-														{primaryPhone && patient.address ? " · " : ""}
-														{patient.address || ""}
-													</div>
-												)}
-											</div>
-											{!isDoctorView && (
-												<button
-													type="button"
-													onClick={(e) => {
-														e.stopPropagation();
-														handleDeletePatient(patient.id);
-													}}
-													title="Διαγραφή καρτέλας"
-													style={{ padding: "6px", background: "transparent", border: "none", color: "#94a3b8", cursor: "pointer" }}
-												>
-													<Trash2 size={16} />
-												</button>
+							return (
+								<div
+									key={patient.id}
+									onClick={() => handleSelectPatient(patient)}
+									style={{
+										display: "flex",
+										justifyContent: "space-between",
+										alignItems: "center",
+										padding: "12px 14px",
+										border: isSelected ? "2px solid #0284c7" : "1px solid #e2e8f0",
+										backgroundColor: isSelected ? "#f0f9ff" : "#fff",
+										borderRadius: "8px",
+										cursor: "pointer"
+									}}
+								>
+									<div>
+										<div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
+											<strong>{patient.fullName}</strong>
+											{patient.allergies && (
+												<span title={`Αλλεργίες: ${patient.allergies}`} style={{ display: "inline-flex", alignItems: "center", color: "#dc2626" }}>
+													<AlertTriangle size={15} />
+												</span>
+											)}
+											{!isDoctorView && patientBalance > 0 && (
+												<span style={{ fontSize: "11px", fontWeight: "700", backgroundColor: "#fef3c7", color: "#b45309", padding: "2px 6px", borderRadius: "999px" }}>
+													Χρωστάει: {patientBalance.toFixed(2)}€
+												</span>
 											)}
 										</div>
-									);
-								})}
-								{filteredPatients.length === 0 && (
-									<p style={{ color: "#64748b", textAlign: "center", padding: "16px 0" }}>
-										Δεν βρέθηκαν ασθενείς.
-									</p>
-								)}
-							</div>
+										{(primaryPhone || patient.address) && (
+											<div style={{ fontSize: "13px", color: "#475569", marginTop: "2px" }}>
+												{primaryPhone ? `Τηλ: ${primaryPhone}` : ""}
+												{primaryPhone && patient.address ? " · " : ""}
+												{patient.address || ""}
+											</div>
+										)}
+									</div>
+									{!isDoctorView && (
+										<button
+											type="button"
+											onClick={(e) => {
+												e.stopPropagation();
+												handleDeletePatient(patient.id);
+											}}
+											title="Διαγραφή καρτέλας"
+											style={{ padding: "6px", background: "transparent", border: "none", color: "#94a3b8", cursor: "pointer" }}
+										>
+											<Trash2 size={16} />
+										</button>
+									)}
+								</div>
+							);
+						})}
+						{filteredPatients.length === 0 && (
+							<p style={{ color: "#64748b", textAlign: "center", padding: "16px 0" }}>
+								Δεν βρέθηκαν ασθενείς.
+							</p>
 						)}
+					</div>
+				)}
 					</div>
 				</section>
 
