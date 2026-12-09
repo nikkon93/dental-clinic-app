@@ -100,6 +100,12 @@ function formatDateTimeGreek(dateTimeStr) {
 	return cleanTime ? `${formattedDate} ${cleanTime}` : formattedDate;
 }
 
+function normalizeHttpUrl(rawUrl) {
+	const trimmed = String(rawUrl || "").trim();
+	if (!trimmed) return "";
+	return /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+}
+
 function toIsoDateFromParts(year, month, day) {
 	return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
 }
@@ -218,7 +224,7 @@ export default function App() {
 	const [search, setSearch] = useState("");
 	const [onlyWithBalance, setOnlyWithBalance] = useState(false);
 	const [agendaTab, setAgendaTab] = useState("today");
-	const [weekAnchor, setWeekAnchor] = useState("today"); // "today" | "selected"
+	const [weekAnchor, setWeekAnchor] = useState("today");
 
 	// Κατάσταση φόρμας νέου ασθενή
 	const [fullName, setFullName] = useState("");
@@ -270,6 +276,16 @@ export default function App() {
 	const [xrayUrl, setXrayUrl] = useState("");
 	const [xrayNotes, setXrayNotes] = useState("");
 
+	// Κατάσταση επεξεργασίας υπάρχουσας ακτινογραφίας
+	const [editingXrayId, setEditingXrayId] = useState(null);
+	const [xrayEditForm, setXrayEditForm] = useState({
+		type: "Πανοραμική",
+		tooth: "",
+		date: "",
+		url: "",
+		notes: ""
+	});
+
 	useEffect(() => {
 		const unsubscribeAuth = onAuthStateChanged(auth, (currentUser) => {
 			setUser(currentUser);
@@ -279,6 +295,7 @@ export default function App() {
 				setSelectedId(null);
 				setIsEditing(false);
 				setEditingVisitId(null);
+				setEditingXrayId(null);
 			}
 		});
 
@@ -293,6 +310,7 @@ export default function App() {
 		}
 		setIsEditing(false);
 		setEditingVisitId(null);
+		setEditingXrayId(null);
 	}, [role]);
 
 	useEffect(() => {
@@ -446,7 +464,6 @@ export default function App() {
 					(a.date || "").localeCompare(b.date || "")
 			  );
 
-	// Ημερομηνία & διαθεσιμότητα για το νέο ραντεβού
 	const selectedVisitDatePart = String(visitDate || "").slice(0, 10) || todayStr;
 	const selectedVisitMinutes = parseMinutesFromDateTime(visitDate);
 
@@ -464,7 +481,6 @@ export default function App() {
 			return bookedMin !== null && Math.abs(bookedMin - selectedVisitMinutes) < CLINIC_HOURS.stepMinutes;
 		});
 
-	// Εικόνα 7 ημερών (από σήμερα ή από την επιλεγμένη ημερομηνία)
 	const weekStartIso = weekAnchor === "selected" ? selectedVisitDatePart : todayStr;
 	const nextSevenDays = Array.from({ length: 7 }, (_, idx) => {
 		const iso = addDaysToIsoDate(weekStartIso, idx);
@@ -539,12 +555,14 @@ export default function App() {
 		setSelectedId(docRef.id);
 		setIsEditing(false);
 		setEditingVisitId(null);
+		setEditingXrayId(null);
 	}
 
 	function handleSelectPatient(patient) {
 		setSelectedId(patient.id);
 		setIsEditing(false);
 		setEditingVisitId(null);
+		setEditingXrayId(null);
 		setEditForm({
 			fullName: patient.fullName || "",
 			phone: patient.phone || "",
@@ -714,10 +732,8 @@ export default function App() {
 		e.preventDefault();
 		if (!selectedPatient || !xrayUrl.trim()) return;
 
-		let cleanUrl = xrayUrl.trim();
-		if (!/^https?:\/\//i.test(cleanUrl)) {
-			cleanUrl = `https://${cleanUrl}`;
-		}
+		const cleanUrl = normalizeHttpUrl(xrayUrl);
+		if (!cleanUrl) return;
 
 		const newXray = {
 			id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -743,6 +759,50 @@ export default function App() {
 		setXrayNotes("");
 	}
 
+	function handleStartXrayEdit(xray) {
+		setEditingXrayId(xray.id);
+		setXrayEditForm({
+			type: xray.type || "Πανοραμική",
+			tooth: xray.tooth || "",
+			date: xray.date || getLocalTodayString(),
+			url: xray.url || "",
+			notes: xray.notes || ""
+		});
+	}
+
+	async function handleSaveXrayEdit(e, xrayId) {
+		e.preventDefault();
+		if (!selectedPatient || !xrayEditForm.url.trim()) return;
+
+		const cleanUrl = normalizeHttpUrl(xrayEditForm.url);
+		if (!cleanUrl) return;
+
+		const existingXrays = Array.isArray(selectedPatient.xrayImages)
+			? selectedPatient.xrayImages
+			: [];
+
+		const updatedXrays = existingXrays.map((x) =>
+			x.id === xrayId
+				? {
+						...x,
+						type: xrayEditForm.type || "Πανοραμική",
+						tooth: xrayEditForm.tooth.trim(),
+						date: xrayEditForm.date || getLocalTodayString(),
+						url: cleanUrl,
+						notes: xrayEditForm.notes.trim(),
+						updatedAt: Date.now()
+				  }
+				: x
+		);
+
+		await updateDoc(doc(db, "patients", selectedPatient.id), {
+			xrayImages: updatedXrays,
+			updatedAt: Date.now()
+		});
+
+		setEditingXrayId(null);
+	}
+
 	async function handleDeleteXray(xrayId) {
 		if (!selectedPatient) return;
 		const confirmed = window.confirm("Διαγραφή αυτής της καταχώρησης ακτινογραφίας;");
@@ -757,6 +817,10 @@ export default function App() {
 			xrayImages: updatedXrays,
 			updatedAt: Date.now()
 		});
+
+		if (editingXrayId === xrayId) {
+			setEditingXrayId(null);
+		}
 	}
 
 	async function handleDeletePatient(id) {
@@ -768,6 +832,7 @@ export default function App() {
 			setSelectedId(null);
 			setIsEditing(false);
 			setEditingVisitId(null);
+			setEditingXrayId(null);
 		}
 	}
 
@@ -1441,7 +1506,6 @@ export default function App() {
 											</label>
 										</div>
 
-										{/* Εικόνα 7 ημερών για εύρεση κενών σε επόμενες ημέρες */}
 										<div style={{ padding: "10px 12px", backgroundColor: "#fff", border: "1px solid #e2e8f0", borderRadius: "8px", display: "grid", gap: "8px" }}>
 											<div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px" }}>
 												<span style={{ fontSize: "12px", fontWeight: "700", color: "#0f172a" }}>
@@ -1516,7 +1580,6 @@ export default function App() {
 											</div>
 										</div>
 
-										{/* Κλεισμένα & Ελεύθερες ώρες επιλεγμένης ημέρας */}
 										<div style={{ padding: "10px 12px", backgroundColor: "#fff", border: "1px solid #e2e8f0", borderRadius: "8px", display: "grid", gap: "8px" }}>
 											<div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "6px" }}>
 												<span style={{ fontSize: "12px", fontWeight: "700", color: "#0f172a" }}>
@@ -1869,6 +1932,7 @@ export default function App() {
 								)}
 							</div>
 
+							{/* Ενότητα Ακτινογραφιών με Προσθήκη, Επεξεργασία & Διαγραφή */}
 							{isDoctorView && (
 								<div style={{ borderTop: "1px solid #e5e7eb", paddingTop: "18px" }}>
 									<h3 style={{ margin: "0 0 10px 0", fontSize: "16px", color: "#0f172a", display: "flex", alignItems: "center", gap: "7px" }}>
@@ -1947,64 +2011,162 @@ export default function App() {
 										</p>
 									) : (
 										<div style={{ display: "grid", gap: "8px" }}>
-											{patientXrays.map((xray) => (
-												<div
-													key={xray.id}
-													style={{
-														display: "flex",
-														justifyContent: "space-between",
-														alignItems: "center",
-														flexWrap: "wrap",
-														gap: "10px",
-														padding: "12px",
-														border: "1px solid #e2e8f0",
-														borderRadius: "8px",
-														backgroundColor: "#fff"
-													}}
-												>
-													<div style={{ display: "grid", gap: "4px" }}>
-														<div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
-															<strong style={{ fontSize: "14px", color: "#0f172a" }}>{xray.type}</strong>
-															{xray.tooth && (
-																<span style={{ fontSize: "12px", fontWeight: "600", backgroundColor: "#f1f5f9", color: "#334155", padding: "2px 7px", borderRadius: "6px" }}>
-																	Δόντι: {xray.tooth}
+											{patientXrays.map((xray) => {
+												const isEditingThisXray = editingXrayId === xray.id;
+
+												if (isEditingThisXray) {
+													return (
+														<form
+															key={xray.id}
+															onSubmit={(e) => handleSaveXrayEdit(e, xray.id)}
+															style={{
+																display: "grid",
+																gap: "8px",
+																padding: "12px",
+																border: "2px solid #0f766e",
+																borderRadius: "8px",
+																backgroundColor: "#f0fdfa"
+															}}
+														>
+															<div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: "8px" }}>
+																<label style={labelStyle}>
+																	Είδος Ακτινογραφίας *
+																	<select
+																		value={xrayEditForm.type}
+																		onChange={(e) => setXrayEditForm({ ...xrayEditForm, type: e.target.value })}
+																		style={inputStyle}
+																	>
+																		{XRAY_TYPES.map((type) => (
+																			<option key={type} value={type}>
+																				{type}
+																			</option>
+																		))}
+																	</select>
+																</label>
+
+																<label style={labelStyle}>
+																	Δόντι
+																	<input
+																		type="text"
+																		value={xrayEditForm.tooth}
+																		onChange={(e) => setXrayEditForm({ ...xrayEditForm, tooth: e.target.value })}
+																		style={inputStyle}
+																	/>
+																</label>
+
+																<label style={labelStyle}>
+																	Ημερομηνία ({formatDateGreek(xrayEditForm.date) || "dd-mm-yyyy"})
+																	<input
+																		type="date"
+																		value={xrayEditForm.date}
+																		onChange={(e) => setXrayEditForm({ ...xrayEditForm, date: e.target.value })}
+																		required
+																		style={inputStyle}
+																	/>
+																</label>
+															</div>
+
+															<label style={labelStyle}>
+																Link Ακτινογραφίας (URL) *
+																<input
+																	type="text"
+																	value={xrayEditForm.url}
+																	onChange={(e) => setXrayEditForm({ ...xrayEditForm, url: e.target.value })}
+																	required
+																	style={inputStyle}
+																/>
+															</label>
+
+															<input
+																type="text"
+																placeholder="Σημειώσεις ακτινογραφίας"
+																value={xrayEditForm.notes}
+																onChange={(e) => setXrayEditForm({ ...xrayEditForm, notes: e.target.value })}
+																style={inputStyle}
+															/>
+
+															<div style={{ display: "flex", justifyContent: "flex-end", gap: "8px" }}>
+																<button type="button" onClick={() => setEditingXrayId(null)} style={secondaryButtonStyle}>
+																	<X size={14} />
+																	Ακύρωση
+																</button>
+																<button type="submit" style={{ ...primaryButtonStyle, backgroundColor: "#0f766e", padding: "7px 12px", fontSize: "12px" }}>
+																	<Save size={14} />
+																	Αποθήκευση Ακτινογραφίας
+																</button>
+															</div>
+														</form>
+													);
+												}
+
+												return (
+													<div
+														key={xray.id}
+														style={{
+															display: "flex",
+															justifyContent: "space-between",
+															alignItems: "center",
+															flexWrap: "wrap",
+															gap: "10px",
+															padding: "12px",
+															border: "1px solid #e2e8f0",
+															borderRadius: "8px",
+															backgroundColor: "#fff"
+														}}
+													>
+														<div style={{ display: "grid", gap: "4px" }}>
+															<div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+																<strong style={{ fontSize: "14px", color: "#0f172a" }}>{xray.type}</strong>
+																{xray.tooth && (
+																	<span style={{ fontSize: "12px", fontWeight: "600", backgroundColor: "#f1f5f9", color: "#334155", padding: "2px 7px", borderRadius: "6px" }}>
+																		Δόντι: {xray.tooth}
+																	</span>
+																)}
+																<span style={{ fontSize: "12px", fontWeight: "600", backgroundColor: "#ccfbf1", color: "#0f766e", padding: "2px 8px", borderRadius: "999px" }}>
+																	{formatDateGreek(xray.date)}
 																</span>
+															</div>
+
+															<div style={{ fontSize: "12px", color: "#475569", wordBreak: "break-all" }}>
+																{xray.url}
+															</div>
+
+															{xray.notes && (
+																<div style={{ fontSize: "13px", color: "#64748b" }}>{xray.notes}</div>
 															)}
-															<span style={{ fontSize: "12px", fontWeight: "600", backgroundColor: "#ccfbf1", color: "#0f766e", padding: "2px 8px", borderRadius: "999px" }}>
-																{formatDateGreek(xray.date)}
-															</span>
 														</div>
 
-														<div style={{ fontSize: "12px", color: "#475569", wordBreak: "break-all" }}>
-															{xray.url}
+														<div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
+															<a
+																href={xray.url}
+																target="_blank"
+																rel="noopener noreferrer"
+																style={{ ...secondaryButtonStyle, textDecoration: "none" }}
+															>
+																<ExternalLink size={14} />
+																Άνοιγμα
+															</a>
+															<button
+																type="button"
+																onClick={() => handleStartXrayEdit(xray)}
+																title="Επεξεργασία ακτινογραφίας"
+																style={secondaryButtonStyle}
+															>
+																<Edit3 size={14} />
+																Επεξεργασία
+															</button>
+															<button
+																type="button"
+																onClick={() => handleDeleteXray(xray.id)}
+																title="Διαγραφή ακτινογραφίας"
+																style={{ padding: "7px", background: "transparent", border: "1px solid #e2e8f0", borderRadius: "6px", color: "#94a3b8", cursor: "pointer" }}
+															>
+																<Trash2 size={15} />
+															</button>
 														</div>
-
-														{xray.notes && (
-															<div style={{ fontSize: "13px", color: "#64748b" }}>{xray.notes}</div>
-														)}
 													</div>
-
-													<div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-														<a
-															href={xray.url}
-															target="_blank"
-															rel="noopener noreferrer"
-															style={{ ...secondaryButtonStyle, textDecoration: "none" }}
-														>
-															<ExternalLink size={14} />
-															Άνοιγμα
-														</a>
-														<button
-															type="button"
-															onClick={() => handleDeleteXray(xray.id)}
-															title="Διαγραφή ακτινογραφίας"
-															style={{ padding: "7px", background: "transparent", border: "1px solid #e2e8f0", borderRadius: "6px", color: "#94a3b8", cursor: "pointer" }}
-														>
-															<Trash2 size={15} />
-														</button>
-													</div>
-												</div>
-											))}
+												);
+											})}
 										</div>
 									)}
 								</div>
