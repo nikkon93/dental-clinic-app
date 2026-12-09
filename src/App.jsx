@@ -9,6 +9,8 @@ import {
 	X,
 	AlertTriangle,
 	Phone,
+	Smartphone,
+	MapPin,
 	Calendar,
 	FileText,
 	HeartPulse,
@@ -24,7 +26,8 @@ import {
 	ClipboardList,
 	UserCheck,
 	LogOut,
-	Lock
+	Lock,
+	Upload
 } from "lucide-react";
 import {
 	collection,
@@ -34,7 +37,8 @@ import {
 	doc,
 	onSnapshot,
 	query,
-	orderBy
+	orderBy,
+	writeBatch
 } from "firebase/firestore";
 import {
 	onAuthStateChanged,
@@ -79,6 +83,7 @@ const GREEK_WEEKDAYS = [
 	"Σάβ"
 ];
 
+const IMPORT_BATCH_SIZE = 100;
 const ROLE_STORAGE_KEY = "dentalClinicActiveRole";
 
 function formatDateGreek(dateStr) {
@@ -186,6 +191,156 @@ function getPatientBalance(patient) {
 	);
 }
 
+function detectDelimiter(text) {
+	const firstLine = String(text || "").split(/\r?\n/)[0] || "";
+	const commas = (firstLine.match(/,/g) || []).length;
+	const semis = (firstLine.match(/;/g) || []).length;
+	const tabs = (firstLine.match(/\t/g) || []).length;
+	if (tabs >= commas && tabs >= semis && tabs > 0) return "\t";
+	if (semis > commas) return ";";
+	return ",";
+}
+
+function parseCsvRows(csvText) {
+	const text = String(csvText || "").replace(/^\uFEFF/, "");
+	const delimiter = detectDelimiter(text);
+	const rows = [];
+	let currentRow = [];
+	let currentField = "";
+	let inQuotes = false;
+
+	for (let i = 0; i < text.length; i++) {
+		const ch = text[i];
+		const next = text[i + 1];
+
+		if (ch === '"') {
+			if (inQuotes && next === '"') {
+				currentField += '"';
+				i++;
+			} else {
+				inQuotes = !inQuotes;
+			}
+		} else if (ch === delimiter && !inQuotes) {
+			currentRow.push(currentField);
+			currentField = "";
+		} else if ((ch === "\n" || ch === "\r") && !inQuotes) {
+			if (ch === "\r" && next === "\n") {
+				i++;
+			}
+			currentRow.push(currentField);
+			if (currentRow.some((cell) => String(cell).trim() !== "")) {
+				rows.push(currentRow);
+			}
+			currentRow = [];
+			currentField = "";
+		} else {
+			currentField += ch;
+		}
+	}
+
+	if (currentField.length > 0 || currentRow.length > 0) {
+		currentRow.push(currentField);
+		if (currentRow.some((cell) => String(cell).trim() !== "")) {
+			rows.push(currentRow);
+		}
+	}
+
+	return rows;
+}
+
+function splitPhoneAndExtra(rawValue) {
+	const cleaned = String(rawValue || "").trim();
+	if (!cleaned) return { phone: "", extra: "" };
+
+	const match = cleaned.match(/^(\+?\d[\d\s\-/()]{4,})\s*(.*)$/);
+	if (match) {
+		const phone = match[1].trim();
+		const extra = match[2].trim();
+		return { phone, extra };
+	}
+
+	return { phone: "", extra: cleaned };
+}
+
+function mapCsvToPatients(csvText) {
+	const rows = parseCsvRows(csvText);
+	if (rows.length === 0) return [];
+
+	const rawHeaders = rows[0].map((h) => String(h || "").trim().toUpperCase());
+	const hasHeader = rawHeaders.some((h) =>
+		["SURNAME_NAME", "ADDRES", "ADDRESS", "MOBILE", "HOME_NUMBER", "COMMENTS"].includes(h)
+	);
+
+	const idxName = hasHeader ? rawHeaders.indexOf("SURNAME_NAME") : 0;
+	const idxAddr = hasHeader
+		? rawHeaders.indexOf("ADDRES") !== -1
+			? rawHeaders.indexOf("ADDRES")
+			: rawHeaders.indexOf("ADDRESS")
+		: 1;
+	const idxMobile = hasHeader ? rawHeaders.indexOf("MOBILE") : 2;
+	const idxHome = hasHeader ? rawHeaders.indexOf("HOME_NUMBER") : 3;
+	const idxComments = hasHeader ? rawHeaders.indexOf("COMMENTS") : 4;
+
+	const dataRows = hasHeader ? rows.slice(1) : rows;
+	const baseTime = Date.now();
+
+	return dataRows
+		.map((cols, index) => {
+			const fullName = String(cols[idxName >= 0 ? idxName : 0] || "").trim();
+			if (!fullName) return null;
+
+			const address = String(cols[idxAddr >= 0 ? idxAddr : 1] || "").trim();
+			const rawMobile = cols[idxMobile >= 0 ? idxMobile : 2] || "";
+			const rawHome = cols[idxHome >= 0 ? idxHome : 3] || "";
+			const rawComments = String(cols[idxComments >= 0 ? idxComments : 4] || "").trim();
+
+			const mobileParsed = splitPhoneAndExtra(rawMobile);
+			const homeParsed = splitPhoneAndExtra(rawHome);
+
+			let mobilePhone = mobileParsed.phone;
+			let homePhone = homeParsed.phone;
+
+			// Αν το HOME_NUMBER έχει κινητό (69...) και το MOBILE είναι κενό, το βάζουμε στο κινητό
+			const compactMobileDigits = mobilePhone.replace(/\D/g, "");
+			const compactHomeDigits = homePhone.replace(/\D/g, "");
+			if (!mobilePhone && compactHomeDigits.startsWith("69")) {
+				mobilePhone = homePhone;
+				homePhone = "";
+			} else if (
+				mobilePhone &&
+				homePhone &&
+				!compactMobileDigits.startsWith("69") &&
+				compactHomeDigits.startsWith("69")
+			) {
+				const temp = mobilePhone;
+				mobilePhone = homePhone;
+				homePhone = temp;
+			}
+
+			const noteParts = [];
+			if (rawComments) noteParts.push(rawComments);
+			if (mobileParsed.extra) noteParts.push(`Σημ. κινητού: ${mobileParsed.extra}`);
+			if (homeParsed.extra) noteParts.push(`Σημ. σταθερού: ${homeParsed.extra}`);
+
+			return {
+				fullName,
+				mobilePhone,
+				homePhone,
+				phone: mobilePhone || homePhone,
+				address,
+				birthDate: "",
+				allergies: "",
+				medicalHistory: "",
+				notes: noteParts.join("\n"),
+				doctorNotes: "",
+				visits: [],
+				xrayImages: [],
+				createdAt: baseTime - index
+			};
+		})
+		.filter(Boolean);
+}
+
 function getAuthErrorMessage(error) {
 	const code = error?.code || "";
 	if (code === "auth/invalid-credential" || code === "auth/wrong-password" || code === "auth/user-not-found") {
@@ -226,9 +381,18 @@ export default function App() {
 	const [agendaTab, setAgendaTab] = useState("today");
 	const [weekAnchor, setWeekAnchor] = useState("today");
 
+	// Εισαγωγή CSV σε παρτίδες
+	const [stagedCsvPatients, setStagedCsvPatients] = useState([]);
+	const [csvFileName, setCsvFileName] = useState("");
+	const [importingCsv, setImportingCsv] = useState(false);
+	const [importProgress, setImportProgress] = useState({ done: 0, total: 0 });
+	const [importMessage, setImportMessage] = useState("");
+
 	// Κατάσταση φόρμας νέου ασθενή
 	const [fullName, setFullName] = useState("");
-	const [phone, setPhone] = useState("");
+	const [mobilePhone, setMobilePhone] = useState("");
+	const [homePhone, setHomePhone] = useState("");
+	const [address, setAddress] = useState("");
 	const [birthDate, setBirthDate] = useState("");
 	const [allergies, setAllergies] = useState("");
 	const [medicalHistory, setMedicalHistory] = useState("");
@@ -240,7 +404,9 @@ export default function App() {
 	const [isEditing, setIsEditing] = useState(false);
 	const [editForm, setEditForm] = useState({
 		fullName: "",
-		phone: "",
+		mobilePhone: "",
+		homePhone: "",
+		address: "",
 		birthDate: "",
 		allergies: "",
 		medicalHistory: "",
@@ -442,7 +608,7 @@ export default function App() {
 				...v,
 				patientId: patient.id,
 				patientName: patient.fullName || "Χωρίς όνομα",
-				patientPhone: patient.phone || "",
+				patientPhone: patient.mobilePhone || patient.homePhone || patient.phone || "",
 				datePart: String(v.date).slice(0, 10)
 			}));
 	});
@@ -527,13 +693,71 @@ export default function App() {
 	const totalPaid = patientVisits.reduce((sum, v) => sum + (Number(v.paid) || 0), 0);
 	const balance = totalCharged - totalPaid;
 
+	function handleCsvFileChange(e) {
+		const file = e.target.files?.[0];
+		setImportMessage("");
+		if (!file) return;
+
+		setCsvFileName(file.name);
+		const reader = new FileReader();
+		reader.onload = (event) => {
+			const content = String(event.target?.result || "");
+			const mapped = mapCsvToPatients(content);
+			setStagedCsvPatients(mapped);
+			setImportProgress({ done: 0, total: mapped.length });
+		};
+		reader.readAsText(file);
+	}
+
+	async function handleCommitCsvImport() {
+		if (!stagedCsvPatients.length || importingCsv) return;
+
+		const confirmed = window.confirm(
+			`Εισαγωγή ${stagedCsvPatients.length} νέων καρτελών ασθενών στο Firestore σε παρτίδες των ${IMPORT_BATCH_SIZE};`
+		);
+		if (!confirmed) return;
+
+		setImportingCsv(true);
+		setImportMessage("");
+		const total = stagedCsvPatients.length;
+		let done = 0;
+
+		try {
+			for (let start = 0; start < total; start += IMPORT_BATCH_SIZE) {
+				const chunk = stagedCsvPatients.slice(start, start + IMPORT_BATCH_SIZE);
+				const batch = writeBatch(db);
+				chunk.forEach((patientData) => {
+					const newRef = doc(collection(db, "patients"));
+					batch.set(newRef, patientData);
+				});
+				await batch.commit();
+				done += chunk.length;
+				setImportProgress({ done, total });
+			}
+
+			setImportMessage(`Ολοκληρώθηκε η εισαγωγή ${done} καρτελών ασθενών.`);
+			setStagedCsvPatients([]);
+			setCsvFileName("");
+		} catch (err) {
+			setImportMessage(`Σφάλμα κατά την εισαγωγή (ολοκληρώθηκαν ${done}/${total}). Ελέγξτε τη σύνδεση/κανόνες.`);
+		} finally {
+			setImportingCsv(false);
+		}
+	}
+
 	async function handleAddPatient(e) {
 		e.preventDefault();
 		if (!fullName.trim()) return;
 
+		const cleanMobile = mobilePhone.trim();
+		const cleanHome = homePhone.trim();
+
 		const docRef = await addDoc(collection(db, "patients"), {
 			fullName: fullName.trim(),
-			phone: phone.trim(),
+			mobilePhone: cleanMobile,
+			homePhone: cleanHome,
+			phone: cleanMobile || cleanHome,
+			address: address.trim(),
 			birthDate: birthDate.trim(),
 			allergies: allergies.trim(),
 			medicalHistory: medicalHistory.trim(),
@@ -545,7 +769,9 @@ export default function App() {
 		});
 
 		setFullName("");
-		setPhone("");
+		setMobilePhone("");
+		setHomePhone("");
+		setAddress("");
 		setBirthDate("");
 		setAllergies("");
 		setMedicalHistory("");
@@ -565,7 +791,9 @@ export default function App() {
 		setEditingXrayId(null);
 		setEditForm({
 			fullName: patient.fullName || "",
-			phone: patient.phone || "",
+			mobilePhone: patient.mobilePhone || (!patient.homePhone ? patient.phone || "" : ""),
+			homePhone: patient.homePhone || "",
+			address: patient.address || "",
 			birthDate: patient.birthDate || "",
 			allergies: patient.allergies || "",
 			medicalHistory: patient.medicalHistory || "",
@@ -585,7 +813,9 @@ export default function App() {
 		if (!selectedPatient) return;
 		setEditForm({
 			fullName: selectedPatient.fullName || "",
-			phone: selectedPatient.phone || "",
+			mobilePhone: selectedPatient.mobilePhone || (!selectedPatient.homePhone ? selectedPatient.phone || "" : ""),
+			homePhone: selectedPatient.homePhone || "",
+			address: selectedPatient.address || "",
 			birthDate: selectedPatient.birthDate || "",
 			allergies: selectedPatient.allergies || "",
 			medicalHistory: selectedPatient.medicalHistory || "",
@@ -599,10 +829,16 @@ export default function App() {
 		e.preventDefault();
 		if (!selectedPatient || !editForm.fullName.trim()) return;
 
+		const cleanMobile = editForm.mobilePhone.trim();
+		const cleanHome = editForm.homePhone.trim();
+
 		const patientRef = doc(db, "patients", selectedPatient.id);
 		await updateDoc(patientRef, {
 			fullName: editForm.fullName.trim(),
-			phone: editForm.phone.trim(),
+			mobilePhone: cleanMobile,
+			homePhone: cleanHome,
+			phone: cleanMobile || cleanHome,
+			address: editForm.address.trim(),
 			birthDate: editForm.birthDate.trim(),
 			allergies: editForm.allergies.trim(),
 			medicalHistory: editForm.medicalHistory.trim(),
@@ -837,10 +1073,14 @@ export default function App() {
 	}
 
 	const filteredPatients = patients.filter((p) => {
+		const qLower = search.toLowerCase();
 		const matchesQuery =
-			(p.fullName || "").toLowerCase().includes(search.toLowerCase()) ||
+			(p.fullName || "").toLowerCase().includes(qLower) ||
+			(p.mobilePhone || "").includes(search) ||
+			(p.homePhone || "").includes(search) ||
 			(p.phone || "").includes(search) ||
-			(p.allergies || "").toLowerCase().includes(search.toLowerCase());
+			(p.address || "").toLowerCase().includes(qLower) ||
+			(p.allergies || "").toLowerCase().includes(qLower);
 		const matchesBalance = !onlyWithBalance || getPatientBalance(p) > 0;
 		return matchesQuery && matchesBalance;
 	});
@@ -1094,13 +1334,79 @@ export default function App() {
 										>
 											<div>
 												<div style={{ fontSize: "13px", fontWeight: "700", color: "#0f172a" }}>{debtor.fullName}</div>
-												{debtor.phone && <div style={{ fontSize: "12px", color: "#64748b" }}>{debtor.phone}</div>}
+												{(debtor.mobilePhone || debtor.homePhone || debtor.phone) && (
+													<div style={{ fontSize: "12px", color: "#64748b" }}>
+														{debtor.mobilePhone || debtor.homePhone || debtor.phone}
+													</div>
+												)}
 											</div>
 											<span style={{ fontSize: "13px", fontWeight: "700", color: "#b45309", whiteSpace: "nowrap" }}>
 												{debtor.balance.toFixed(2)} €
 											</span>
 										</button>
 									))}
+								</div>
+							)}
+						</div>
+					)}
+
+					{/* Μαζική εισαγωγή από CSV σε παρτίδες */}
+					{!isDoctorView && (
+						<div style={{ display: "grid", gap: "10px", padding: "14px 16px", backgroundColor: "#f8fafc", border: "1px solid #cbd5e1", borderRadius: "10px" }}>
+							<div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+								<Upload size={16} color="#0284c7" />
+								<h2 style={{ margin: 0, fontSize: "15px", color: "#0f172a" }}>Εισαγωγή Ασθενών από CSV</h2>
+							</div>
+
+							<input
+								type="file"
+								accept=".csv,text/csv"
+								onChange={handleCsvFileChange}
+								disabled={importingCsv}
+								style={{ fontSize: "12px" }}
+							/>
+
+							{csvFileName && (
+								<div style={{ fontSize: "12px", color: "#334155" }}>
+									Αρχείο: <strong>{csvFileName}</strong> · Έτοιμες εγγραφές: <strong>{stagedCsvPatients.length}</strong>
+								</div>
+							)}
+
+							{stagedCsvPatients.length > 0 && (
+								<>
+									<div style={{ maxHeight: "120px", overflowY: "auto", padding: "8px", backgroundColor: "#fff", border: "1px solid #e2e8f0", borderRadius: "6px", fontSize: "11px", display: "grid", gap: "4px" }}>
+										{stagedCsvPatients.slice(0, 5).map((item, idx) => (
+											<div key={idx}>
+												<strong>{item.fullName}</strong>
+												{item.address ? ` · ${item.address}` : ""}
+												{item.mobilePhone ? ` · Κιν: ${item.mobilePhone}` : ""}
+												{item.homePhone ? ` · Σταθ: ${item.homePhone}` : ""}
+											</div>
+										))}
+									</div>
+
+									<button
+										type="button"
+										onClick={handleCommitCsvImport}
+										disabled={importingCsv}
+										style={primaryButtonStyle}
+									>
+										{importingCsv
+											? `Εισαγωγή ${importProgress.done} / ${importProgress.total}...`
+											: `Εισαγωγή ${stagedCsvPatients.length} καρτελών στο Firestore`}
+									</button>
+								</>
+							)}
+
+							{importingCsv && (
+								<div style={{ fontSize: "12px", color: "#0369a1", fontWeight: "600" }}>
+									Πρόοδος: {importProgress.done} από {importProgress.total}
+								</div>
+							)}
+
+							{importMessage && (
+								<div style={{ fontSize: "12px", color: "#0f172a", backgroundColor: "#e0f2fe", padding: "8px 10px", borderRadius: "6px" }}>
+									{importMessage}
 								</div>
 							)}
 						</div>
@@ -1120,9 +1426,25 @@ export default function App() {
 							<div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" }}>
 								<input
 									type="text"
-									placeholder="Τηλέφωνο"
-									value={phone}
-									onChange={(e) => setPhone(e.target.value)}
+									placeholder="Κινητό τηλέφωνο"
+									value={mobilePhone}
+									onChange={(e) => setMobilePhone(e.target.value)}
+									style={inputStyle}
+								/>
+								<input
+									type="text"
+									placeholder="Σταθερό τηλέφωνο"
+									value={homePhone}
+									onChange={(e) => setHomePhone(e.target.value)}
+									style={inputStyle}
+								/>
+							</div>
+							<div style={{ display: "grid", gridTemplateColumns: "1.4fr 1fr", gap: "8px" }}>
+								<input
+									type="text"
+									placeholder="Διεύθυνση / Περιοχή"
+									value={address}
+									onChange={(e) => setAddress(e.target.value)}
 									style={inputStyle}
 								/>
 								<input
@@ -1171,7 +1493,7 @@ export default function App() {
 							<Search size={18} color="#64748b" />
 							<input
 								type="text"
-								placeholder="Αναζήτηση με όνομα, τηλέφωνο ή αλλεργία..."
+								placeholder="Αναζήτηση με όνομα, τηλέφωνο, διεύθυνση ή αλλεργία..."
 								value={search}
 								onChange={(e) => setSearch(e.target.value)}
 								style={{ flex: 1, padding: "10px 4px", border: "none", outline: "none", fontSize: "14px" }}
@@ -1196,6 +1518,7 @@ export default function App() {
 								{filteredPatients.map((patient) => {
 									const isSelected = patient.id === selectedId;
 									const patientBalance = getPatientBalance(patient);
+									const primaryPhone = patient.mobilePhone || patient.homePhone || patient.phone || "";
 
 									return (
 										<div
@@ -1226,9 +1549,11 @@ export default function App() {
 														</span>
 													)}
 												</div>
-												{patient.phone && (
+												{(primaryPhone || patient.address) && (
 													<div style={{ fontSize: "13px", color: "#475569", marginTop: "2px" }}>
-														Τηλ: {patient.phone}
+														{primaryPhone ? `Τηλ: ${primaryPhone}` : ""}
+														{primaryPhone && patient.address ? " · " : ""}
+														{patient.address || ""}
 													</div>
 												)}
 											</div>
@@ -1292,11 +1617,32 @@ export default function App() {
 
 							<div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
 								<label style={labelStyle}>
-									Τηλέφωνο
+									Κινητό Τηλέφωνο
 									<input
 										type="text"
-										value={editForm.phone}
-										onChange={(e) => setEditForm({ ...editForm, phone: e.target.value })}
+										value={editForm.mobilePhone}
+										onChange={(e) => setEditForm({ ...editForm, mobilePhone: e.target.value })}
+										style={inputStyle}
+									/>
+								</label>
+								<label style={labelStyle}>
+									Σταθερό Τηλέφωνο
+									<input
+										type="text"
+										value={editForm.homePhone}
+										onChange={(e) => setEditForm({ ...editForm, homePhone: e.target.value })}
+										style={inputStyle}
+									/>
+								</label>
+							</div>
+
+							<div style={{ display: "grid", gridTemplateColumns: "1.4fr 1fr", gap: "10px" }}>
+								<label style={labelStyle}>
+									Διεύθυνση
+									<input
+										type="text"
+										value={editForm.address}
+										onChange={(e) => setEditForm({ ...editForm, address: e.target.value })}
 										style={inputStyle}
 									/>
 								</label>
@@ -1367,8 +1713,16 @@ export default function App() {
 									<h2 style={{ margin: 0, fontSize: "20px", color: "#0f172a" }}>{selectedPatient.fullName}</h2>
 									<div style={{ display: "flex", flexWrap: "wrap", gap: "14px", marginTop: "6px", fontSize: "14px", color: "#475569" }}>
 										<span style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
-											<Phone size={14} /> {selectedPatient.phone || "Δεν έχει καταχωρηθεί"}
+											<Smartphone size={14} /> Κιν: {selectedPatient.mobilePhone || "—"}
 										</span>
+										<span style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
+											<Phone size={14} /> Σταθ: {selectedPatient.homePhone || "—"}
+										</span>
+										{selectedPatient.address && (
+											<span style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
+												<MapPin size={14} /> {selectedPatient.address}
+											</span>
+										)}
 										<span style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
 											<Calendar size={14} /> {selectedPatient.birthDate ? formatDateGreek(selectedPatient.birthDate) : "Χωρίς ημ. γέννησης"}
 										</span>
@@ -1932,7 +2286,6 @@ export default function App() {
 								)}
 							</div>
 
-							{/* Ενότητα Ακτινογραφιών με Προσθήκη, Επεξεργασία & Διαγραφή */}
 							{isDoctorView && (
 								<div style={{ borderTop: "1px solid #e5e7eb", paddingTop: "18px" }}>
 									<h3 style={{ margin: "0 0 10px 0", fontSize: "16px", color: "#0f172a", display: "flex", alignItems: "center", gap: "7px" }}>
