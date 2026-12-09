@@ -86,22 +86,70 @@ const GREEK_WEEKDAYS = [
 const IMPORT_BATCH_SIZE = 100;
 const ROLE_STORAGE_KEY = "dentalClinicActiveRole";
 
+function toIsoDateFromParts(year, month, day) {
+	return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
+function isoDateToDdMmYyyy(isoDate) {
+	if (!isoDate) return "";
+	const clean = String(isoDate).slice(0, 10);
+	const parts = clean.split("-");
+	if (parts.length !== 3) return String(isoDate);
+	const [yyyy, mm, dd] = parts;
+	if (!yyyy || !mm || !dd) return String(isoDate);
+	return `${dd}-${mm}-${yyyy}`;
+}
+
+function ddMmYyyyToIsoDate(ddMmYyyy) {
+	const trimmed = String(ddMmYyyy || "").trim();
+	const match = trimmed.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/);
+	if (!match) return null;
+
+	const day = Number(match[1]);
+	const month = Number(match[2]);
+	const year = Number(match[3]);
+
+	if (year < 1900 || year > 2100 || month < 1 || month > 12 || day < 1 || day > 31) {
+		return null;
+	}
+
+	const checkDate = new Date(year, month - 1, day);
+	if (
+		checkDate.getFullYear() !== year ||
+		checkDate.getMonth() !== month - 1 ||
+		checkDate.getDate() !== day
+	) {
+		return null;
+	}
+
+	return toIsoDateFromParts(year, month, day);
+}
+
+function normalizeTimeToHHMM(rawTime) {
+	const trimmed = String(rawTime || "").trim();
+	const match = trimmed.match(/^(\d{1,2}):(\d{2})$/);
+	if (!match) return "09:00";
+	const hours = Math.min(23, Math.max(0, Number(match[1])));
+	const minutes = Math.min(59, Math.max(0, Number(match[2])));
+	return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
+}
+
 function formatDateGreek(dateStr) {
 	if (!dateStr) return "";
-	const cleanDate = String(dateStr).slice(0, 10);
-	const parts = cleanDate.split("-");
-	if (parts.length !== 3) return dateStr;
-	const [year, month, day] = parts;
-	if (!year || !month || !day) return dateStr;
-	return `${day}-${month}-${year}`;
+	const trimmed = String(dateStr).trim();
+	if (/^\d{1,2}[-/.]\d{1,2}[-/.]\d{4}$/.test(trimmed)) {
+		const iso = ddMmYyyyToIsoDate(trimmed);
+		return iso ? isoDateToDdMmYyyy(iso) : trimmed;
+	}
+	return isoDateToDdMmYyyy(trimmed.slice(0, 10));
 }
 
 function formatDateTimeGreek(dateTimeStr) {
 	if (!dateTimeStr) return "Χωρίς ημερομηνία";
-	const str = String(dateTimeStr);
+	const str = String(dateTimeStr).trim();
 	const [datePart, timePart] = str.includes("T") ? str.split("T") : str.split(" ");
 	const formattedDate = formatDateGreek(datePart);
-	const cleanTime = timePart ? timePart.slice(0, 5) : "";
+	const cleanTime = timePart ? normalizeTimeToHHMM(timePart.slice(0, 5)) : "";
 	return cleanTime ? `${formattedDate} ${cleanTime}` : formattedDate;
 }
 
@@ -109,10 +157,6 @@ function normalizeHttpUrl(rawUrl) {
 	const trimmed = String(rawUrl || "").trim();
 	if (!trimmed) return "";
 	return /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
-}
-
-function toIsoDateFromParts(year, month, day) {
-	return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
 }
 
 function getLocalNowInputValue() {
@@ -413,8 +457,14 @@ export default function App() {
 		doctorNotes: ""
 	});
 
-	// Κατάσταση νέου ραντεβού / θεραπείας / χρέωσης
+	// Κατάσταση νέου ραντεβού / θεραπείας / χρέωσης (εσωτερικά YYYY-MM-DDTHH:mm, ορατά dd-mm-yyyy & 24ωρη HH:mm)
 	const [visitDate, setVisitDate] = useState(() => getLocalNowInputValue());
+	const [visitDateInput, setVisitDateInput] = useState(() =>
+		isoDateToDdMmYyyy(getLocalNowInputValue().slice(0, 10))
+	);
+	const [visitTimeInput, setVisitTimeInput] = useState(() =>
+		getLocalNowInputValue().slice(11, 16)
+	);
 	const [treatment, setTreatment] = useState("");
 	const [tooth, setTooth] = useState("");
 	const [status, setStatus] = useState("Προγραμματισμένο");
@@ -426,6 +476,8 @@ export default function App() {
 	const [editingVisitId, setEditingVisitId] = useState(null);
 	const [visitEditForm, setVisitEditForm] = useState({
 		date: "",
+		dateInput: "",
+		timeInput: "",
 		treatment: "",
 		tooth: "",
 		status: "Προγραμματισμένο",
@@ -477,6 +529,16 @@ export default function App() {
 		setEditingVisitId(null);
 		setEditingXrayId(null);
 	}, [role]);
+
+	useEffect(() => {
+		const parts = String(visitDate || "").split("T");
+		if (parts[0]) {
+			setVisitDateInput(isoDateToDdMmYyyy(parts[0]));
+		}
+		if (parts[1]) {
+			setVisitTimeInput(normalizeTimeToHHMM(parts[1].slice(0, 5)));
+		}
+	}, [visitDate]);
 
 	useEffect(() => {
 		if (!user) {
@@ -738,7 +800,7 @@ export default function App() {
 			setImportMessage(`Ολοκληρώθηκε η εισαγωγή ${done} καρτελών ασθενών.`);
 			setStagedCsvPatients([]);
 			setCsvFileName("");
-		} catch (err) {
+		} catch {
 			setImportMessage(`Σφάλμα κατά την εισαγωγή (ολοκληρώθηκαν ${done}/${total}). Ελέγξτε τη σύνδεση/κανόνες.`);
 		} finally {
 			setImportingCsv(false);
@@ -854,12 +916,16 @@ export default function App() {
 		e.preventDefault();
 		if (!selectedPatient || !treatment.trim()) return;
 
+		const parsedIso = ddMmYyyyToIsoDate(visitDateInput) || selectedVisitDatePart;
+		const cleanTime = normalizeTimeToHHMM(visitTimeInput);
+		const finalVisitDate = `${parsedIso}T${cleanTime}`;
+
 		const numericCost = Math.max(0, Number(cost) || 0);
 		const numericPaid = Math.max(0, Number(paid) || 0);
 
 		const newVisit = {
 			id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-			date: visitDate,
+			date: finalVisitDate,
 			treatment: treatment.trim(),
 			tooth: tooth.trim(),
 			status,
@@ -877,6 +943,7 @@ export default function App() {
 			updatedAt: Date.now()
 		});
 
+		setVisitDate(finalVisitDate);
 		setTreatment("");
 		setTooth("");
 		setStatus("Προγραμματισμένο");
@@ -886,9 +953,18 @@ export default function App() {
 	}
 
 	function handleStartVisitEdit(visit) {
+		const rawDateStr = visit.date || getLocalNowInputValue();
+		const [datePart, timePart] = String(rawDateStr).includes("T")
+			? String(rawDateStr).split("T")
+			: String(rawDateStr).split(" ");
+		const isoPart = datePart || getLocalTodayString();
+		const hhmmPart = normalizeTimeToHHMM(timePart ? timePart.slice(0, 5) : "09:00");
+
 		setEditingVisitId(visit.id);
 		setVisitEditForm({
-			date: visit.date || "",
+			date: `${isoPart}T${hhmmPart}`,
+			dateInput: isoDateToDdMmYyyy(isoPart),
+			timeInput: hhmmPart,
 			treatment: visit.treatment || "",
 			tooth: visit.tooth || "",
 			status: visit.status || "Προγραμματισμένο",
@@ -902,12 +978,17 @@ export default function App() {
 		e.preventDefault();
 		if (!selectedPatient || !visitEditForm.treatment.trim()) return;
 
+		const fallbackIso = String(visitEditForm.date || "").slice(0, 10) || getLocalTodayString();
+		const parsedIso = ddMmYyyyToIsoDate(visitEditForm.dateInput) || fallbackIso;
+		const cleanTime = normalizeTimeToHHMM(visitEditForm.timeInput);
+		const finalDate = `${parsedIso}T${cleanTime}`;
+
 		const existingVisits = Array.isArray(selectedPatient.visits) ? selectedPatient.visits : [];
 		const updatedVisits = existingVisits.map((v) =>
 			v.id === visitId
 				? {
 						...v,
-						date: visitEditForm.date,
+						date: finalDate,
 						treatment: visitEditForm.treatment.trim(),
 						tooth: visitEditForm.tooth.trim(),
 						status: visitEditForm.status,
@@ -1823,20 +1904,67 @@ export default function App() {
 									<form onSubmit={handleAddVisit} style={{ display: "grid", gap: "12px", padding: "14px", backgroundColor: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: "8px" }}>
 										<h3 style={{ margin: 0, fontSize: "15px", color: "#0f172a", display: "flex", alignItems: "center", gap: "6px" }}>
 											<PlusCircle size={17} color="#0284c7" />
-											Νέο Ραντεβού / Θεραπεία & Χρέωση
+											Νέο Ραντεβού / Θεραπεία & Χρέωση ({formatDateTimeGreek(visitDate)})
 										</h3>
 
 										<div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: "8px" }}>
-											<label style={labelStyle}>
-												Ημερομηνία & Ώρα ({formatDateTimeGreek(visitDate)})
-												<input
-													type="datetime-local"
-													value={visitDate}
-													onChange={(e) => setVisitDate(e.target.value)}
-													required
-													style={inputStyle}
-												/>
-											</label>
+											<div style={{ display: "grid", gridTemplateColumns: "1.2fr 0.8fr", gap: "8px" }}>
+												<label style={labelStyle}>
+													Ημερομηνία (dd-mm-yyyy) *
+													<input
+														type="text"
+														inputMode="numeric"
+														placeholder="dd-mm-yyyy"
+														value={visitDateInput}
+														onChange={(e) => {
+															const nextVal = e.target.value;
+															setVisitDateInput(nextVal);
+															const parsedIso = ddMmYyyyToIsoDate(nextVal);
+															if (parsedIso) {
+																const currentTime = normalizeTimeToHHMM(visitTimeInput);
+																setVisitDate(`${parsedIso}T${currentTime}`);
+															}
+														}}
+														onBlur={() => {
+															const parsedIso = ddMmYyyyToIsoDate(visitDateInput);
+															if (parsedIso) {
+																setVisitDateInput(isoDateToDdMmYyyy(parsedIso));
+																const currentTime = normalizeTimeToHHMM(visitTimeInput);
+																setVisitDate(`${parsedIso}T${currentTime}`);
+															} else {
+																setVisitDateInput(isoDateToDdMmYyyy(selectedVisitDatePart));
+															}
+														}}
+														required
+														style={inputStyle}
+													/>
+												</label>
+
+												<label style={labelStyle}>
+													Ώρα (24ωρη) *
+													<input
+														type="text"
+														inputMode="numeric"
+														placeholder="HH:mm"
+														value={visitTimeInput}
+														onChange={(e) => {
+															const nextTime = e.target.value;
+															setVisitTimeInput(nextTime);
+															if (/^\d{1,2}:\d{2}$/.test(nextTime.trim())) {
+																const cleanTime = normalizeTimeToHHMM(nextTime);
+																setVisitDate(`${selectedVisitDatePart}T${cleanTime}`);
+															}
+														}}
+														onBlur={() => {
+															const cleanTime = normalizeTimeToHHMM(visitTimeInput);
+															setVisitTimeInput(cleanTime);
+															setVisitDate(`${selectedVisitDatePart}T${cleanTime}`);
+														}}
+														required
+														style={inputStyle}
+													/>
+												</label>
+											</div>
 
 											<label style={labelStyle}>
 												Θεραπεία / Πράξη *
@@ -2117,15 +2245,49 @@ export default function App() {
 														}}
 													>
 														<div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: "8px" }}>
-															<label style={labelStyle}>
-																Ημερομηνία & Ώρα ({formatDateTimeGreek(visitEditForm.date)})
-																<input
-																	type="datetime-local"
-																	value={visitEditForm.date}
-																	onChange={(e) => setVisitEditForm({ ...visitEditForm, date: e.target.value })}
-																	style={inputStyle}
-																/>
-															</label>
+															<div style={{ display: "grid", gridTemplateColumns: "1.2fr 0.8fr", gap: "8px" }}>
+																<label style={labelStyle}>
+																	Ημερομηνία (dd-mm-yyyy)
+																	<input
+																		type="text"
+																		inputMode="numeric"
+																		placeholder="dd-mm-yyyy"
+																		value={visitEditForm.dateInput}
+																		onChange={(e) =>
+																			setVisitEditForm({ ...visitEditForm, dateInput: e.target.value })
+																		}
+																		onBlur={() => {
+																			const parsedIso = ddMmYyyyToIsoDate(visitEditForm.dateInput);
+																			if (parsedIso) {
+																				setVisitEditForm({
+																					...visitEditForm,
+																					dateInput: isoDateToDdMmYyyy(parsedIso)
+																				});
+																			}
+																		}}
+																		style={inputStyle}
+																	/>
+																</label>
+																<label style={labelStyle}>
+																	Ώρα (24ωρη)
+																	<input
+																		type="text"
+																		inputMode="numeric"
+																		placeholder="HH:mm"
+																		value={visitEditForm.timeInput}
+																		onChange={(e) =>
+																			setVisitEditForm({ ...visitEditForm, timeInput: e.target.value })
+																		}
+																		onBlur={() =>
+																			setVisitEditForm({
+																				...visitEditForm,
+																				timeInput: normalizeTimeToHHMM(visitEditForm.timeInput)
+																			})
+																		}
+																		style={inputStyle}
+																	/>
+																</label>
+															</div>
 															<label style={labelStyle}>
 																Θεραπεία / Πράξη *
 																<input
