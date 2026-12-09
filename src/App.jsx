@@ -22,7 +22,9 @@ import {
 	ExternalLink,
 	Link2,
 	ClipboardList,
-	UserCheck
+	UserCheck,
+	LogOut,
+	Lock
 } from "lucide-react";
 import {
 	collection,
@@ -34,7 +36,12 @@ import {
 	query,
 	orderBy
 } from "firebase/firestore";
-import { db } from "./firebase.js";
+import {
+	onAuthStateChanged,
+	signInWithEmailAndPassword,
+	signOut
+} from "firebase/auth";
+import { db, auth } from "./firebase.js";
 
 const TREATMENT_PRESETS = [
 	"Έλεγχος / Διάγνωση",
@@ -101,7 +108,30 @@ function getPatientBalance(patient) {
 	);
 }
 
+function getAuthErrorMessage(error) {
+	const code = error?.code || "";
+	if (code === "auth/invalid-credential" || code === "auth/wrong-password" || code === "auth/user-not-found") {
+		return "Λάθος email ή κωδικός πρόσβασης.";
+	}
+	if (code === "auth/invalid-email") {
+		return "Μη έγκυρη μορφή email.";
+	}
+	if (code === "auth/too-many-requests") {
+		return "Πολλές αποτυχημένες προσπάθειες. Δοκιμάστε ξανά σε λίγο.";
+	}
+	return "Αποτυχία σύνδεσης. Ελέγξτε τα στοιχεία σας.";
+}
+
 export default function App() {
+	// Κατάσταση αυθεντικοποίησης
+	const [user, setUser] = useState(null);
+	const [authLoading, setAuthLoading] = useState(true);
+	const [loginEmail, setLoginEmail] = useState("");
+	const [loginPassword, setLoginPassword] = useState("");
+	const [loginError, setLoginError] = useState("");
+	const [submittingLogin, setSubmittingLogin] = useState(false);
+
+	// Ρόλος προβολής ανά συσκευή ("reception" | "doctor")
 	const [role, setRole] = useState(() => {
 		try {
 			const saved = window.localStorage.getItem(ROLE_STORAGE_KEY);
@@ -112,7 +142,7 @@ export default function App() {
 	});
 
 	const [patients, setPatients] = useState([]);
-	const [loading, setLoading] = useState(true);
+	const [loading, setLoading] = useState(false);
 	const [search, setSearch] = useState("");
 	const [onlyWithBalance, setOnlyWithBalance] = useState(false);
 	const [agendaTab, setAgendaTab] = useState("today");
@@ -168,6 +198,21 @@ export default function App() {
 	const [xrayNotes, setXrayNotes] = useState("");
 
 	useEffect(() => {
+		const unsubscribeAuth = onAuthStateChanged(auth, (currentUser) => {
+			setUser(currentUser);
+			setAuthLoading(false);
+			if (!currentUser) {
+				setPatients([]);
+				setSelectedId(null);
+				setIsEditing(false);
+				setEditingVisitId(null);
+			}
+		});
+
+		return () => unsubscribeAuth();
+	}, []);
+
+	useEffect(() => {
 		try {
 			window.localStorage.setItem(ROLE_STORAGE_KEY, role);
 		} catch {
@@ -178,18 +223,123 @@ export default function App() {
 	}, [role]);
 
 	useEffect(() => {
-		const q = query(collection(db, "patients"), orderBy("createdAt", "desc"));
-		const unsubscribe = onSnapshot(q, (snapshot) => {
-			const rows = snapshot.docs.map((item) => ({
-				id: item.id,
-				...item.data()
-			}));
-			setPatients(rows);
+		if (!user) {
 			setLoading(false);
-		});
+			return;
+		}
+
+		setLoading(true);
+		const q = query(collection(db, "patients"), orderBy("createdAt", "desc"));
+		const unsubscribe = onSnapshot(
+			q,
+			(snapshot) => {
+				const rows = snapshot.docs.map((item) => ({
+					id: item.id,
+					...item.data()
+				}));
+				setPatients(rows);
+				setLoading(false);
+			},
+			() => {
+				setLoading(false);
+			}
+		);
 
 		return () => unsubscribe();
-	}, []);
+	}, [user]);
+
+	async function handleLogin(e) {
+		e.preventDefault();
+		setLoginError("");
+		setSubmittingLogin(true);
+		try {
+			await signInWithEmailAndPassword(auth, loginEmail.trim(), loginPassword);
+			setLoginPassword("");
+		} catch (err) {
+			setLoginError(getAuthErrorMessage(err));
+		} finally {
+			setSubmittingLogin(false);
+		}
+	}
+
+	async function handleLogout() {
+		try {
+			await signOut(auth);
+		} catch {
+			// Αγνόηση σφάλματος αποσύνδεσης
+		}
+	}
+
+	if (authLoading) {
+		return (
+			<main style={{ maxWidth: "420px", margin: "80px auto", padding: "24px", fontFamily: "sans-serif", textAlign: "center", color: "#475569" }}>
+				Έλεγχος σύνδεσης...
+			</main>
+		);
+	}
+
+	if (!user) {
+		return (
+			<main style={{ maxWidth: "420px", margin: "70px auto", padding: "0 16px", fontFamily: "sans-serif", color: "#1f2937" }}>
+				<form
+					onSubmit={handleLogin}
+					style={{
+						display: "grid",
+						gap: "12px",
+						padding: "24px",
+						backgroundColor: "#fff",
+						border: "1px solid #e2e8f0",
+						borderRadius: "12px",
+						boxShadow: "0 4px 16px rgba(15, 23, 42, 0.05)"
+					}}
+				>
+					<div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "4px" }}>
+						<Lock size={22} color="#0284c7" />
+						<div>
+							<h1 style={{ margin: 0, fontSize: "20px", color: "#0f172a" }}>Σύνδεση Οδοντιατρείου</h1>
+							<div style={{ fontSize: "12px", color: "#64748b" }}>Είσοδος εξουσιοδοτημένου χρήστη</div>
+						</div>
+					</div>
+
+					<label style={labelStyle}>
+						Email
+						<input
+							type="email"
+							placeholder="name@clinic.gr"
+							value={loginEmail}
+							onChange={(e) => setLoginEmail(e.target.value)}
+							required
+							autoComplete="email"
+							style={inputStyle}
+						/>
+					</label>
+
+					<label style={labelStyle}>
+						Κωδικός πρόσβασης
+						<input
+							type="password"
+							placeholder="••••••••"
+							value={loginPassword}
+							onChange={(e) => setLoginPassword(e.target.value)}
+							required
+							autoComplete="current-password"
+							style={inputStyle}
+						/>
+					</label>
+
+					{loginError && (
+						<div style={{ padding: "8px 10px", borderRadius: "6px", backgroundColor: "#fef2f2", border: "1px solid #fecaca", color: "#b91c1c", fontSize: "13px" }}>
+							{loginError}
+						</div>
+					)}
+
+					<button type="submit" disabled={submittingLogin} style={primaryButtonStyle}>
+						{submittingLogin ? "Γίνεται σύνδεση..." : "Σύνδεση"}
+					</button>
+				</form>
+			</main>
+		);
+	}
 
 	const todayStr = getLocalTodayString();
 
@@ -516,7 +666,7 @@ export default function App() {
 
 	return (
 		<main style={{ maxWidth: "1180px", margin: "28px auto", padding: "0 16px", fontFamily: "sans-serif", color: "#1f2937" }}>
-			{/* Επικεφαλίδα & Διακόπτης Γραμματεία / Ιατρός */}
+			{/* Επικεφαλίδα, Διακόπτης Γραμματεία / Ιατρός & Αποσύνδεση */}
 			<header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px", marginBottom: "20px", borderBottom: "1px solid #e5e7eb", paddingBottom: "16px" }}>
 				<div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
 					<Stethoscope size={28} color="#0284c7" />
@@ -525,7 +675,7 @@ export default function App() {
 							Οδοντιατρείο — {isDoctorView ? "Προφίλ Ιατρού" : "Γραμματεία"}
 						</h1>
 						<div style={{ fontSize: "12px", color: "#64748b", marginTop: "2px" }}>
-							{isDoctorView
+							{user.email} · {isDoctorView
 								? "Κλινική καρτέλα, ιστορικό, παρατηρήσεις ιατρού, πράξεις & ακτινογραφίες"
 								: "Ραντεβού, υπόλοιπα πελατών, χρεώσεις & πληρωμές"}
 						</div>
@@ -597,6 +747,11 @@ export default function App() {
 							<span style={{ color: "#64748b", marginLeft: "6px" }}>({debtors.length})</span>
 						</div>
 					</div>
+
+					<button type="button" onClick={handleLogout} style={secondaryButtonStyle} title="Αποσύνδεση">
+						<LogOut size={14} />
+						Αποσύνδεση
+					</button>
 				</div>
 			</header>
 
@@ -1024,7 +1179,6 @@ export default function App() {
 						</form>
 					) : (
 						<div style={{ display: "grid", gap: "20px" }}>
-							{/* Επικεφαλίδα Καρτέλας */}
 							<div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", borderBottom: "1px solid #e5e7eb", paddingBottom: "12px" }}>
 								<div>
 									<h2 style={{ margin: 0, fontSize: "20px", color: "#0f172a" }}>{selectedPatient.fullName}</h2>
@@ -1043,7 +1197,6 @@ export default function App() {
 								</button>
 							</div>
 
-							{/* Κλινικά Στοιχεία & Παρατηρήσεις Ιατρού */}
 							{isDoctorView && (
 								<div style={{ display: "grid", gap: "12px" }}>
 									<div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "10px" }}>
@@ -1075,7 +1228,6 @@ export default function App() {
 										</div>
 									</div>
 
-									{/* Ξεχωριστό πεδίο Παρατηρήσεων Ιατρού */}
 									<div style={{ padding: "12px 14px", borderRadius: "8px", backgroundColor: "#f0fdfa", border: "1px solid #99f6e4" }}>
 										<div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "6px" }}>
 											<div style={{ display: "flex", alignItems: "center", gap: "6px", fontWeight: "bold", fontSize: "14px", color: "#0f766e" }}>
@@ -1094,7 +1246,6 @@ export default function App() {
 								</div>
 							)}
 
-							{/* Σημειώσεις Γραμματείας (προβάλλονται στο προφίλ Γραμματείας) */}
 							{!isDoctorView && selectedPatient.notes && (
 								<div style={{ padding: "10px 12px", borderRadius: "8px", backgroundColor: "#f8fafc", border: "1px solid #e2e8f0" }}>
 									<div style={{ display: "flex", alignItems: "center", gap: "6px", fontWeight: "bold", fontSize: "13px", color: "#0f172a", marginBottom: "4px" }}>
@@ -1107,7 +1258,6 @@ export default function App() {
 								</div>
 							)}
 
-							{/* Οικονομική Σύνοψη & Φόρμα Νέας Επίσκεψης / Χρέωσης (Γραμματεία) */}
 							{!isDoctorView && (
 								<>
 									<div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "10px" }}>
@@ -1226,7 +1376,6 @@ export default function App() {
 								</>
 							)}
 
-							{/* Ιστορικό Ραντεβού / Πράξεων */}
 							<div>
 								<h3 style={{ margin: "0 0 10px 0", fontSize: "16px", color: "#0f172a" }}>
 									{isDoctorView
@@ -1446,7 +1595,6 @@ export default function App() {
 								)}
 							</div>
 
-							{/* Ενότητα Ακτινογραφιών (Προφίλ Ιατρού) */}
 							{isDoctorView && (
 								<div style={{ borderTop: "1px solid #e5e7eb", paddingTop: "18px" }}>
 									<h3 style={{ margin: "0 0 10px 0", fontSize: "16px", color: "#0f172a", display: "flex", alignItems: "center", gap: "7px" }}>
