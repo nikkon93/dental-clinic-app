@@ -61,6 +61,24 @@ const XRAY_TYPES = [
 	"CBCT"
 ];
 
+const CLINIC_HOURS = {
+	startHour: 8,
+	startMinute: 30,
+	endHour: 20,
+	endMinute: 30,
+	stepMinutes: 30
+};
+
+const GREEK_WEEKDAYS = [
+	"Κυρ",
+	"Δευ",
+	"Τρί",
+	"Τετ",
+	"Πέμ",
+	"Παρ",
+	"Σάβ"
+];
+
 const ROLE_STORAGE_KEY = "dentalClinicActiveRole";
 
 function formatDateGreek(dateStr) {
@@ -82,22 +100,76 @@ function formatDateTimeGreek(dateTimeStr) {
 	return cleanTime ? `${formattedDate} ${cleanTime}` : formattedDate;
 }
 
+function toIsoDateFromParts(year, month, day) {
+	return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
 function getLocalNowInputValue() {
 	const now = new Date();
-	const year = now.getFullYear();
-	const month = String(now.getMonth() + 1).padStart(2, "0");
-	const day = String(now.getDate()).padStart(2, "0");
+	const datePart = toIsoDateFromParts(now.getFullYear(), now.getMonth() + 1, now.getDate());
 	const hours = String(now.getHours()).padStart(2, "0");
 	const minutes = String(now.getMinutes()).padStart(2, "0");
-	return `${year}-${month}-${day}T${hours}:${minutes}`;
+	return `${datePart}T${hours}:${minutes}`;
 }
 
 function getLocalTodayString() {
 	const now = new Date();
-	const year = now.getFullYear();
-	const month = String(now.getMonth() + 1).padStart(2, "0");
-	const day = String(now.getDate()).padStart(2, "0");
-	return `${year}-${month}-${day}`;
+	return toIsoDateFromParts(now.getFullYear(), now.getMonth() + 1, now.getDate());
+}
+
+function addDaysToIsoDate(isoDate, offsetDays) {
+	const parts = String(isoDate || getLocalTodayString()).slice(0, 10).split("-");
+	const y = Number(parts[0]);
+	const m = Number(parts[1]) - 1;
+	const d = Number(parts[2]) + offsetDays;
+	const dt = new Date(y, m, d);
+	return toIsoDateFromParts(dt.getFullYear(), dt.getMonth() + 1, dt.getDate());
+}
+
+function getWeekdayLabelGreek(isoDate) {
+	const parts = String(isoDate).slice(0, 10).split("-");
+	if (parts.length !== 3) return "";
+	const dt = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+	return GREEK_WEEKDAYS[dt.getDay()] || "";
+}
+
+function parseMinutesFromDateTime(dateTimeStr) {
+	if (!dateTimeStr) return null;
+	const str = String(dateTimeStr);
+	const timePart = str.includes("T") ? str.split("T")[1] : str.split(" ")[1];
+	if (!timePart) return null;
+	const [hh, mm] = timePart.split(":");
+	const h = Number(hh);
+	const m = Number(mm);
+	if (Number.isNaN(h) || Number.isNaN(m)) return null;
+	return h * 60 + m;
+}
+
+function formatMinutesToHHMM(totalMinutes) {
+	const h = Math.floor(totalMinutes / 60);
+	const m = totalMinutes % 60;
+	return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+}
+
+function buildDailyTimeSlots(dayAppointments) {
+	const startTotal = CLINIC_HOURS.startHour * 60 + CLINIC_HOURS.startMinute;
+	const endTotal = CLINIC_HOURS.endHour * 60 + CLINIC_HOURS.endMinute;
+	const step = CLINIC_HOURS.stepMinutes;
+
+	const bookedMinutes = dayAppointments
+		.map((a) => parseMinutesFromDateTime(a.date))
+		.filter((val) => val !== null);
+
+	const slots = [];
+	for (let mins = startTotal; mins <= endTotal; mins += step) {
+		const isBusy = bookedMinutes.some((bookedMin) => Math.abs(bookedMin - mins) < step);
+		slots.push({
+			minutes: mins,
+			label: formatMinutesToHHMM(mins),
+			isBusy
+		});
+	}
+	return slots;
 }
 
 function getPatientBalance(patient) {
@@ -146,6 +218,7 @@ export default function App() {
 	const [search, setSearch] = useState("");
 	const [onlyWithBalance, setOnlyWithBalance] = useState(false);
 	const [agendaTab, setAgendaTab] = useState("today");
+	const [weekAnchor, setWeekAnchor] = useState("today"); // "today" | "selected"
 
 	// Κατάσταση φόρμας νέου ασθενή
 	const [fullName, setFullName] = useState("");
@@ -372,6 +445,51 @@ export default function App() {
 			: [...todayAppointments, ...upcomingAppointments].sort((a, b) =>
 					(a.date || "").localeCompare(b.date || "")
 			  );
+
+	// Ημερομηνία & διαθεσιμότητα για το νέο ραντεβού
+	const selectedVisitDatePart = String(visitDate || "").slice(0, 10) || todayStr;
+	const selectedVisitMinutes = parseMinutesFromDateTime(visitDate);
+
+	const selectedDayAppointments = allAppointments
+		.filter((a) => a.datePart === selectedVisitDatePart)
+		.sort((a, b) => (a.date || "").localeCompare(b.date || ""));
+
+	const selectedDaySlots = buildDailyTimeSlots(selectedDayAppointments);
+	const selectedDayFreeSlots = selectedDaySlots.filter((s) => !s.isBusy);
+
+	const hasTimeOverlapWarning =
+		selectedVisitMinutes !== null &&
+		selectedDayAppointments.some((a) => {
+			const bookedMin = parseMinutesFromDateTime(a.date);
+			return bookedMin !== null && Math.abs(bookedMin - selectedVisitMinutes) < CLINIC_HOURS.stepMinutes;
+		});
+
+	// Εικόνα 7 ημερών (από σήμερα ή από την επιλεγμένη ημερομηνία)
+	const weekStartIso = weekAnchor === "selected" ? selectedVisitDatePart : todayStr;
+	const nextSevenDays = Array.from({ length: 7 }, (_, idx) => {
+		const iso = addDaysToIsoDate(weekStartIso, idx);
+		const dayAppts = allAppointments
+			.filter((a) => a.datePart === iso)
+			.sort((a, b) => (a.date || "").localeCompare(b.date || ""));
+		const slots = buildDailyTimeSlots(dayAppts);
+		const freeCount = slots.filter((s) => !s.isBusy).length;
+		return {
+			iso,
+			weekday: getWeekdayLabelGreek(iso),
+			bookedCount: dayAppts.length,
+			freeCount
+		};
+	});
+
+	function handlePickSlotTime(hhmm) {
+		setVisitDate(`${selectedVisitDatePart}T${hhmm}`);
+	}
+
+	function handlePickDay(isoDate) {
+		const currentTime = parseMinutesFromDateTime(visitDate);
+		const timePart = currentTime !== null ? formatMinutesToHHMM(currentTime) : "09:00";
+		setVisitDate(`${isoDate}T${timePart}`);
+	}
 
 	const debtors = patients
 		.map((p) => ({ ...p, balance: getPatientBalance(p) }))
@@ -1275,7 +1393,7 @@ export default function App() {
 										</div>
 									</div>
 
-									<form onSubmit={handleAddVisit} style={{ display: "grid", gap: "10px", padding: "14px", backgroundColor: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: "8px" }}>
+									<form onSubmit={handleAddVisit} style={{ display: "grid", gap: "12px", padding: "14px", backgroundColor: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: "8px" }}>
 										<h3 style={{ margin: 0, fontSize: "15px", color: "#0f172a", display: "flex", alignItems: "center", gap: "6px" }}>
 											<PlusCircle size={17} color="#0284c7" />
 											Νέο Ραντεβού / Θεραπεία & Χρέωση
@@ -1321,6 +1439,162 @@ export default function App() {
 													style={inputStyle}
 												/>
 											</label>
+										</div>
+
+										{/* Εικόνα 7 ημερών για εύρεση κενών σε επόμενες ημέρες */}
+										<div style={{ padding: "10px 12px", backgroundColor: "#fff", border: "1px solid #e2e8f0", borderRadius: "8px", display: "grid", gap: "8px" }}>
+											<div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px" }}>
+												<span style={{ fontSize: "12px", fontWeight: "700", color: "#0f172a" }}>
+													Διαθεσιμότητα 7 Ημερών (κλικ για επιλογή ημέρας)
+												</span>
+												<div style={{ display: "flex", gap: "4px" }}>
+													<button
+														type="button"
+														onClick={() => setWeekAnchor("today")}
+														style={{
+															...secondaryButtonStyle,
+															padding: "4px 8px",
+															fontSize: "11px",
+															backgroundColor: weekAnchor === "today" ? "#0284c7" : "#f1f5f9",
+															color: weekAnchor === "today" ? "#fff" : "#0f172a",
+															borderColor: weekAnchor === "today" ? "#0284c7" : "#cbd5e1"
+														}}
+													>
+														Από σήμερα
+													</button>
+													<button
+														type="button"
+														onClick={() => setWeekAnchor("selected")}
+														style={{
+															...secondaryButtonStyle,
+															padding: "4px 8px",
+															fontSize: "11px",
+															backgroundColor: weekAnchor === "selected" ? "#0284c7" : "#f1f5f9",
+															color: weekAnchor === "selected" ? "#fff" : "#0f172a",
+															borderColor: weekAnchor === "selected" ? "#0284c7" : "#cbd5e1"
+														}}
+													>
+														Από επιλεγμένη
+													</button>
+												</div>
+											</div>
+
+											<div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(105px, 1fr))", gap: "6px" }}>
+												{nextSevenDays.map((dayItem) => {
+													const isPicked = dayItem.iso === selectedVisitDatePart;
+													return (
+														<button
+															key={dayItem.iso}
+															type="button"
+															onClick={() => handlePickDay(dayItem.iso)}
+															style={{
+																display: "grid",
+																gap: "2px",
+																padding: "7px 8px",
+																borderRadius: "7px",
+																border: isPicked ? "1.5px solid #0284c7" : "1px solid #e2e8f0",
+																backgroundColor: isPicked ? "#f0f9ff" : "#f8fafc",
+																cursor: "pointer",
+																textAlign: "left"
+															}}
+														>
+															<div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: "11px", color: "#64748b" }}>
+																<span>{dayItem.weekday}</span>
+																{dayItem.iso === todayStr && (
+																	<span style={{ color: "#0284c7", fontWeight: "700" }}>Σήμερα</span>
+																)}
+															</div>
+															<strong style={{ fontSize: "12px", color: "#0f172a" }}>
+																{formatDateGreek(dayItem.iso)}
+															</strong>
+															<span style={{ fontSize: "11px", fontWeight: "700", color: dayItem.freeCount > 0 ? "#15803d" : "#b45309" }}>
+																{dayItem.freeCount} κενά · {dayItem.bookedCount} κλεισμένα
+															</span>
+														</button>
+													);
+												})}
+											</div>
+										</div>
+
+										{/* Κλεισμένα & Ελεύθερες ώρες επιλεγμένης ημέρας */}
+										<div style={{ padding: "10px 12px", backgroundColor: "#fff", border: "1px solid #e2e8f0", borderRadius: "8px", display: "grid", gap: "8px" }}>
+											<div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "6px" }}>
+												<span style={{ fontSize: "12px", fontWeight: "700", color: "#0f172a" }}>
+													Κενά & κλεισμένα στις {formatDateGreek(selectedVisitDatePart)} ({selectedDayFreeSlots.length} ελεύθερα)
+												</span>
+												<span style={{ fontSize: "11px", color: "#64748b" }}>
+													Ωράριο {formatMinutesToHHMM(CLINIC_HOURS.startHour * 60 + CLINIC_HOURS.startMinute)}–{formatMinutesToHHMM(CLINIC_HOURS.endHour * 60 + CLINIC_HOURS.endMinute)} (ανά {CLINIC_HOURS.stepMinutes}')
+												</span>
+											</div>
+
+											{selectedDayAppointments.length > 0 && (
+												<div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
+													{selectedDayAppointments.map((appt) => (
+														<span
+															key={`${appt.patientId}-${appt.id}`}
+															style={{
+																fontSize: "11px",
+																padding: "3px 8px",
+																borderRadius: "6px",
+																backgroundColor: "#fef2f2",
+																border: "1px solid #fecaca",
+																color: "#991b1b",
+																fontWeight: "600"
+															}}
+														>
+															{formatDateTimeGreek(appt.date).split(" ")[1] || ""} · {appt.patientName} ({appt.treatment})
+														</span>
+													))}
+												</div>
+											)}
+
+											<div style={{ display: "flex", flexWrap: "wrap", gap: "5px", maxHeight: "96px", overflowY: "auto" }}>
+												{selectedDaySlots.map((slot) => {
+													const isCurrentPicked =
+														selectedVisitMinutes !== null && Math.abs(selectedVisitMinutes - slot.minutes) < 1;
+													return (
+														<button
+															key={slot.label}
+															type="button"
+															disabled={slot.isBusy}
+															onClick={() => handlePickSlotTime(slot.label)}
+															title={slot.isBusy ? "Κατειλημμένη ώρα" : `Επιλογή ${slot.label}`}
+															style={{
+																padding: "4px 8px",
+																borderRadius: "6px",
+																fontSize: "12px",
+																fontWeight: "600",
+																border: isCurrentPicked
+																	? "1.5px solid #0284c7"
+																	: slot.isBusy
+																	? "1px solid #e2e8f0"
+																	: "1px solid #bbf7d0",
+																backgroundColor: slot.isBusy
+																	? "#f1f5f9"
+																	: isCurrentPicked
+																	? "#0284c7"
+																	: "#f0fdf4",
+																color: slot.isBusy
+																	? "#94a3b8"
+																	: isCurrentPicked
+																	? "#fff"
+																	: "#166534",
+																cursor: slot.isBusy ? "not-allowed" : "pointer",
+																textDecoration: slot.isBusy ? "line-through" : "none"
+															}}
+														>
+															{slot.label}
+														</button>
+													);
+												})}
+											</div>
+
+											{hasTimeOverlapWarning && (
+												<div style={{ padding: "7px 10px", borderRadius: "6px", backgroundColor: "#fffbeb", border: "1px solid #fde68a", color: "#92400e", fontSize: "12px", display: "flex", alignItems: "center", gap: "6px" }}>
+													<AlertTriangle size={14} />
+													Υπάρχει ήδη καταχωρημένο ραντεβού κοντά σε αυτή την ώρα ({formatDateTimeGreek(visitDate)}).
+												</div>
+											)}
 										</div>
 
 										<div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: "8px" }}>
