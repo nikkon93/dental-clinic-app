@@ -86,6 +86,10 @@ const GREEK_WEEKDAYS = [
 const IMPORT_BATCH_SIZE = 100;
 const ROLE_STORAGE_KEY = "dentalClinicActiveRole";
 
+function toUpperClean(val) {
+	return String(val || "").toLocaleUpperCase("el-GR");
+}
+
 function toIsoDateFromParts(year, month, day) {
 	return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
 }
@@ -330,10 +334,10 @@ function mapCsvToPatients(csvText) {
 
 	return dataRows
 		.map((cols, index) => {
-			const fullName = String(cols[idxName >= 0 ? idxName : 0] || "").trim();
+			const fullName = toUpperClean(cols[idxName >= 0 ? idxName : 0]).trim();
 			if (!fullName) return null;
 
-			const address = String(cols[idxAddr >= 0 ? idxAddr : 1] || "").trim();
+			const address = toUpperClean(cols[idxAddr >= 0 ? idxAddr : 1]).trim();
 			const rawMobile = cols[idxMobile >= 0 ? idxMobile : 2] || "";
 			const rawHome = cols[idxHome >= 0 ? idxHome : 3] || "";
 			const rawComments = String(cols[idxComments >= 0 ? idxComments : 4] || "").trim();
@@ -669,7 +673,7 @@ export default function App() {
 			.map((v) => ({
 				...v,
 				patientId: patient.id,
-				patientName: patient.fullName || "Χωρίς όνομα",
+				patientName: patient.fullName || "ΧΩΡΙΣ ΟΝΟΜΑ",
 				patientPhone: patient.mobilePhone || patient.homePhone || patient.phone || "",
 				datePart: String(v.date).slice(0, 10)
 			}));
@@ -809,17 +813,19 @@ export default function App() {
 
 	async function handleAddPatient(e) {
 		e.preventDefault();
-		if (!fullName.trim()) return;
+		const cleanName = toUpperClean(fullName).trim();
+		if (!cleanName) return;
 
 		const cleanMobile = mobilePhone.trim();
 		const cleanHome = homePhone.trim();
+		const cleanAddress = toUpperClean(address).trim();
 
 		const docRef = await addDoc(collection(db, "patients"), {
-			fullName: fullName.trim(),
+			fullName: cleanName,
 			mobilePhone: cleanMobile,
 			homePhone: cleanHome,
 			phone: cleanMobile || cleanHome,
-			address: address.trim(),
+			address: cleanAddress,
 			birthDate: birthDate.trim(),
 			allergies: allergies.trim(),
 			medicalHistory: medicalHistory.trim(),
@@ -852,10 +858,10 @@ export default function App() {
 		setEditingVisitId(null);
 		setEditingXrayId(null);
 		setEditForm({
-			fullName: patient.fullName || "",
+			fullName: toUpperClean(patient.fullName || ""),
 			mobilePhone: patient.mobilePhone || (!patient.homePhone ? patient.phone || "" : ""),
 			homePhone: patient.homePhone || "",
-			address: patient.address || "",
+			address: toUpperClean(patient.address || ""),
 			birthDate: patient.birthDate || "",
 			allergies: patient.allergies || "",
 			medicalHistory: patient.medicalHistory || "",
@@ -874,10 +880,10 @@ export default function App() {
 	function handleStartEdit() {
 		if (!selectedPatient) return;
 		setEditForm({
-			fullName: selectedPatient.fullName || "",
+			fullName: toUpperClean(selectedPatient.fullName || ""),
 			mobilePhone: selectedPatient.mobilePhone || (!selectedPatient.homePhone ? selectedPatient.phone || "" : ""),
 			homePhone: selectedPatient.homePhone || "",
-			address: selectedPatient.address || "",
+			address: toUpperClean(selectedPatient.address || ""),
 			birthDate: selectedPatient.birthDate || "",
 			allergies: selectedPatient.allergies || "",
 			medicalHistory: selectedPatient.medicalHistory || "",
@@ -889,18 +895,20 @@ export default function App() {
 
 	async function handleSaveEdit(e) {
 		e.preventDefault();
-		if (!selectedPatient || !editForm.fullName.trim()) return;
+		const cleanName = toUpperClean(editForm.fullName).trim();
+		if (!selectedPatient || !cleanName) return;
 
 		const cleanMobile = editForm.mobilePhone.trim();
 		const cleanHome = editForm.homePhone.trim();
+		const cleanAddress = toUpperClean(editForm.address).trim();
 
 		const patientRef = doc(db, "patients", selectedPatient.id);
 		await updateDoc(patientRef, {
-			fullName: editForm.fullName.trim(),
+			fullName: cleanName,
 			mobilePhone: cleanMobile,
 			homePhone: cleanHome,
 			phone: cleanMobile || cleanHome,
-			address: editForm.address.trim(),
+			address: cleanAddress,
 			birthDate: editForm.birthDate.trim(),
 			allergies: editForm.allergies.trim(),
 			medicalHistory: editForm.medicalHistory.trim(),
@@ -1156,22 +1164,22 @@ export default function App() {
 	const trimmedSearch = search.trim().toLowerCase();
 	const hasSearchOrFilter = Boolean(trimmedSearch) || (!isDoctorView && onlyWithBalance);
 
-	const filteredPatients = hasSearchOrFilter
-		? patients
-				.filter((p) => {
-					const matchesQuery =
-						!trimmedSearch ||
-						(p.fullName || "").toLowerCase().includes(trimmedSearch) ||
-						(p.mobilePhone || "").includes(search.trim()) ||
-						(p.homePhone || "").includes(search.trim()) ||
-						(p.phone || "").includes(search.trim()) ||
-						(p.address || "").toLowerCase().includes(trimmedSearch) ||
-						(p.allergies || "").toLowerCase().includes(trimmedSearch);
-					const matchesBalance = !(!isDoctorView && onlyWithBalance) || getPatientBalance(p) > 0;
-					return matchesQuery && matchesBalance;
-				})
-				.slice(0, 30)
+	const matchingPatients = hasSearchOrFilter
+		? patients.filter((p) => {
+				const matchesQuery =
+					!trimmedSearch ||
+					(p.fullName || "").toLowerCase().includes(trimmedSearch) ||
+					(p.mobilePhone || "").includes(search.trim()) ||
+					(p.homePhone || "").includes(search.trim()) ||
+					(p.phone || "").includes(search.trim()) ||
+					(p.address || "").toLowerCase().includes(trimmedSearch) ||
+					(p.allergies || "").toLowerCase().includes(trimmedSearch);
+				const matchesBalance = !(!isDoctorView && onlyWithBalance) || getPatientBalance(p) > 0;
+				return matchesQuery && matchesBalance;
+		  })
 		: [];
+
+	const filteredPatients = matchingPatients.slice(0, 25);
 
 	return (
 		<main style={{ maxWidth: "1180px", margin: "28px auto", padding: "0 16px", fontFamily: "sans-serif", color: "#1f2937" }}>
@@ -1384,6 +1392,143 @@ export default function App() {
 			<div style={{ display: "grid", gridTemplateColumns: "minmax(300px, 370px) 1fr", gap: "24px", alignItems: "start" }}>
 				{/* Αριστερή Στήλη */}
 				<section style={{ display: "grid", gap: "18px" }}>
+					<div>
+						<div style={{ display: "flex", alignItems: "center", gap: "6px", marginBottom: "8px", padding: "0 10px", border: "1px solid #cbd5e1", borderRadius: "8px", backgroundColor: "#fff" }}>
+							<Search size={18} color="#64748b" />
+							<input
+								type="text"
+								placeholder="Αναζήτηση: όνομα, τηλέφωνο, περιοχή..."
+								value={search}
+								onChange={(e) => setSearch(e.target.value)}
+								style={{ flex: 1, padding: "10px 4px", border: "none", outline: "none", fontSize: "14px" }}
+							/>
+							{search && (
+								<button
+									type="button"
+									onClick={() => setSearch("")}
+									title="Καθαρισμός αναζήτησης"
+									style={{ padding: "4px", background: "transparent", border: "none", color: "#64748b", cursor: "pointer", display: "inline-flex" }}
+								>
+									<X size={15} />
+								</button>
+							)}
+						</div>
+
+						{!isDoctorView && (
+							<div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", marginBottom: "8px", flexWrap: "wrap" }}>
+								<label style={{ display: "inline-flex", alignItems: "center", gap: "6px", fontSize: "12px", color: "#334155", cursor: "pointer" }}>
+									<input
+										type="checkbox"
+										checked={onlyWithBalance}
+										onChange={(e) => setOnlyWithBalance(e.target.checked)}
+									/>
+									Μόνο με υπόλοιπο
+								</label>
+
+								{hasSearchOrFilter && !loading && (
+									<span style={{ fontSize: "11px", color: "#64748b", fontWeight: "600" }}>
+										{matchingPatients.length > 25
+											? `25 από ${matchingPatients.length} αποτελέσματα`
+											: `${matchingPatients.length} αποτελέσματα`}
+									</span>
+								)}
+							</div>
+						)}
+
+						{loading ? (
+							<p style={{ color: "#64748b", fontSize: "13px", margin: "8px 0" }}>Φόρτωση ασθενών από τη βάση...</p>
+						) : !hasSearchOrFilter ? (
+							<p style={{ color: "#64748b", fontSize: "13px", padding: "10px 4px", margin: 0 }}>
+								Γράψτε στο πεδίο αναζήτησης για να βρείτε ασθενή ({patients.length} καταχωρημένοι).
+							</p>
+						) : (
+							<div
+								style={{
+									display: "grid",
+									gap: "5px",
+									maxHeight: "320px",
+									overflowY: "auto",
+									padding: "6px",
+									backgroundColor: "#f8fafc",
+									border: "1px solid #cbd5e1",
+									borderRadius: "8px"
+								}}
+							>
+								{filteredPatients.map((patient) => {
+									const isSelected = patient.id === selectedId;
+									const patientBalance = getPatientBalance(patient);
+									const primaryPhone = patient.mobilePhone || patient.homePhone || patient.phone || "";
+
+									return (
+										<div
+											key={patient.id}
+											onClick={() => handleSelectPatient(patient)}
+											style={{
+												display: "flex",
+												justifyContent: "space-between",
+												alignItems: "center",
+												gap: "6px",
+												padding: "8px 10px",
+												border: isSelected ? "1.5px solid #0284c7" : "1px solid #e2e8f0",
+												backgroundColor: isSelected ? "#f0f9ff" : "#fff",
+												borderRadius: "6px",
+												cursor: "pointer"
+											}}
+										>
+											<div style={{ minWidth: 0 }}>
+												<div style={{ display: "flex", alignItems: "center", gap: "5px", flexWrap: "wrap" }}>
+													<strong style={{ fontSize: "13px", color: "#0f172a" }}>{toUpperClean(patient.fullName)}</strong>
+													{patient.allergies && (
+														<span title={`Αλλεργίες: ${patient.allergies}`} style={{ display: "inline-flex", alignItems: "center", color: "#dc2626" }}>
+															<AlertTriangle size={14} />
+														</span>
+													)}
+													{!isDoctorView && patientBalance > 0 && (
+														<span style={{ fontSize: "10px", fontWeight: "700", backgroundColor: "#fef3c7", color: "#b45309", padding: "1px 6px", borderRadius: "999px" }}>
+															{patientBalance.toFixed(2)}€
+														</span>
+													)}
+												</div>
+												{(primaryPhone || patient.address) && (
+													<div style={{ fontSize: "12px", color: "#475569", marginTop: "2px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+														{primaryPhone ? `Τηλ: ${primaryPhone}` : ""}
+														{primaryPhone && patient.address ? " · " : ""}
+														{toUpperClean(patient.address)}
+													</div>
+												)}
+											</div>
+											{!isDoctorView && (
+												<button
+													type="button"
+													onClick={(e) => {
+														e.stopPropagation();
+														handleDeletePatient(patient.id);
+													}}
+													title="Διαγραφή καρτέλας"
+													style={{ padding: "4px", background: "transparent", border: "none", color: "#94a3b8", cursor: "pointer", flexShrink: 0 }}
+												>
+													<Trash2 size={15} />
+												</button>
+											)}
+										</div>
+									);
+								})}
+
+								{matchingPatients.length > 25 && (
+									<div style={{ fontSize: "11px", color: "#475569", textAlign: "center", padding: "6px 4px", backgroundColor: "#fffbeb", borderRadius: "6px", border: "1px solid #fde68a" }}>
+										Βρέθηκαν {matchingPatients.length} εγγραφές. Προσθέστε μικρό όνομα, τηλέφωνο ή περιοχή για πιο άμεσο φιλτράρισμα.
+									</div>
+								)}
+
+								{filteredPatients.length === 0 && (
+									<p style={{ color: "#64748b", fontSize: "13px", textAlign: "center", padding: "12px 0", margin: 0 }}>
+										Δεν βρέθηκαν ασθενείς.
+									</p>
+								)}
+							</div>
+						)}
+					</div>
+
 					{!isDoctorView && (
 						<div style={{ padding: "14px 16px", backgroundColor: "#fffbeb", border: "1px solid #fde68a", borderRadius: "10px" }}>
 							<div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px" }}>
@@ -1419,7 +1564,7 @@ export default function App() {
 											}}
 										>
 											<div>
-												<div style={{ fontSize: "13px", fontWeight: "700", color: "#0f172a" }}>{debtor.fullName}</div>
+												<div style={{ fontSize: "13px", fontWeight: "700", color: "#0f172a" }}>{toUpperClean(debtor.fullName)}</div>
 												{(debtor.mobilePhone || debtor.homePhone || debtor.phone) && (
 													<div style={{ fontSize: "12px", color: "#64748b" }}>
 														{debtor.mobilePhone || debtor.homePhone || debtor.phone}
@@ -1502,9 +1647,9 @@ export default function App() {
 							<h2 style={{ margin: "0 0 4px 0", fontSize: "16px", color: "#0f172a" }}>Νέος Ασθενής</h2>
 							<input
 								type="text"
-								placeholder="Ονοματεπώνυμο ασθενή *"
+								placeholder="ΟΝΟΜΑΤΕΠΩΝΥΜΟ ΑΣΘΕΝΗ *"
 								value={fullName}
-								onChange={(e) => setFullName(e.target.value)}
+								onChange={(e) => setFullName(toUpperClean(e.target.value))}
 								required
 								style={inputStyle}
 							/>
@@ -1527,9 +1672,9 @@ export default function App() {
 							<div style={{ display: "grid", gridTemplateColumns: "1.4fr 1fr", gap: "8px" }}>
 								<input
 									type="text"
-									placeholder="Διεύθυνση / Περιοχή"
+									placeholder="ΔΙΕΥΘΥΝΣΗ / ΠΕΡΙΟΧΗ"
 									value={address}
-									onChange={(e) => setAddress(e.target.value)}
+									onChange={(e) => setAddress(toUpperClean(e.target.value))}
 									style={inputStyle}
 								/>
 								<input
@@ -1572,104 +1717,6 @@ export default function App() {
 							</button>
 						</form>
 					)}
-
-					<div>
-						<div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "8px", padding: "0 10px", border: "1px solid #cbd5e1", borderRadius: "8px", backgroundColor: "#fff" }}>
-							<Search size={18} color="#64748b" />
-							<input
-								type="text"
-								placeholder="Αναζήτηση με όνομα, τηλέφωνο, διεύθυνση ή αλλεργία..."
-								value={search}
-								onChange={(e) => setSearch(e.target.value)}
-								style={{ flex: 1, padding: "10px 4px", border: "none", outline: "none", fontSize: "14px" }}
-							/>
-						</div>
-
-						{!isDoctorView && (
-							<label style={{ display: "inline-flex", alignItems: "center", gap: "6px", fontSize: "13px", color: "#334155", marginBottom: "10px", cursor: "pointer" }}>
-								<input
-									type="checkbox"
-									checked={onlyWithBalance}
-									onChange={(e) => setOnlyWithBalance(e.target.checked)}
-								/>
-								Εμφάνιση μόνο όσων έχουν υπόλοιπο
-							</label>
-						)}
-
-						{loading ? (
-							<p style={{ color: "#64748b" }}>Φόρτωση ασθενών από τη βάση...</p>
-						) : !hasSearchOrFilter ? (
-							<p style={{ color: "#64748b", fontSize: "13px", padding: "12px 4px", margin: 0 }}>
-								Γράψτε στο πεδίο αναζήτησης για να βρείτε ασθενή ({patients.length} καταχωρημένοι).
-							</p>
-						) : (
-							<div style={{ display: "grid", gap: "8px" }}>
-								{filteredPatients.map((patient) => {
-									const isSelected = patient.id === selectedId;
-									const patientBalance = getPatientBalance(patient);
-									const primaryPhone = patient.mobilePhone || patient.homePhone || patient.phone || "";
-
-									return (
-										<div
-											key={patient.id}
-											onClick={() => handleSelectPatient(patient)}
-											style={{
-												display: "flex",
-												justifyContent: "space-between",
-												alignItems: "center",
-												padding: "12px 14px",
-												border: isSelected ? "2px solid #0284c7" : "1px solid #e2e8f0",
-												backgroundColor: isSelected ? "#f0f9ff" : "#fff",
-												borderRadius: "8px",
-												cursor: "pointer"
-											}}
-										>
-											<div>
-												<div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
-													<strong>{patient.fullName}</strong>
-													{patient.allergies && (
-														<span title={`Αλλεργίες: ${patient.allergies}`} style={{ display: "inline-flex", alignItems: "center", color: "#dc2626" }}>
-															<AlertTriangle size={15} />
-														</span>
-													)}
-													{!isDoctorView && patientBalance > 0 && (
-														<span style={{ fontSize: "11px", fontWeight: "700", backgroundColor: "#fef3c7", color: "#b45309", padding: "2px 6px", borderRadius: "999px" }}>
-															Χρωστάει: {patientBalance.toFixed(2)}€
-														</span>
-													)}
-												</div>
-												{(primaryPhone || patient.address) && (
-													<div style={{ fontSize: "13px", color: "#475569", marginTop: "2px" }}>
-														{primaryPhone ? `Τηλ: ${primaryPhone}` : ""}
-														{primaryPhone && patient.address ? " · " : ""}
-														{patient.address || ""}
-													</div>
-												)}
-											</div>
-											{!isDoctorView && (
-												<button
-													type="button"
-													onClick={(e) => {
-														e.stopPropagation();
-														handleDeletePatient(patient.id);
-													}}
-													title="Διαγραφή καρτέλας"
-													style={{ padding: "6px", background: "transparent", border: "none", color: "#94a3b8", cursor: "pointer" }}
-												>
-													<Trash2 size={16} />
-												</button>
-											)}
-										</div>
-									);
-								})}
-								{filteredPatients.length === 0 && (
-									<p style={{ color: "#64748b", textAlign: "center", padding: "16px 0" }}>
-										Δεν βρέθηκαν ασθενείς.
-									</p>
-								)}
-							</div>
-						)}
-					</div>
 				</section>
 
 				{/* Δεξιά Στήλη: Καρτέλα Ασθενή προσαρμοσμένη σε Γραμματεία ή Ιατρό */}
@@ -1679,8 +1726,8 @@ export default function App() {
 							<FileText size={36} style={{ marginBottom: "8px", opacity: 0.5 }} />
 							<p style={{ margin: 0 }}>
 								{isDoctorView
-									? "Επιλέξτε έναν ασθενή από τη λίστα αριστερά για το ιατρικό ιστορικό, τις παρατηρήσεις ιατρού, τις πράξεις και τις ακτινογραφίες του."
-									: "Επιλέξτε έναν ασθενή από τη λίστα αριστερά ή από τα Υπόλοιπα Πελατών για ραντεβού, χρεώσεις και πληρωμές."}
+									? "Επιλέξτε έναν ασθενή από την αναζήτηση αριστερά για το ιατρικό ιστορικό, τις παρατηρήσεις ιατρού, τις πράξεις και τις ακτινογραφίες του."
+									: "Επιλέξτε έναν ασθενή από την αναζήτηση αριστερά ή από τα Υπόλοιπα Πελατών για ραντεβού, χρεώσεις και πληρωμές."}
 							</p>
 						</div>
 					) : isEditing ? (
@@ -1694,11 +1741,11 @@ export default function App() {
 							</div>
 
 							<label style={labelStyle}>
-								Ονοματεπώνυμο *
+								Ονοματεπώνυμο (ΚΕΦΑΛΑΙΑ) *
 								<input
 									type="text"
 									value={editForm.fullName}
-									onChange={(e) => setEditForm({ ...editForm, fullName: e.target.value })}
+									onChange={(e) => setEditForm({ ...editForm, fullName: toUpperClean(e.target.value) })}
 									required
 									style={inputStyle}
 								/>
@@ -1727,11 +1774,11 @@ export default function App() {
 
 							<div style={{ display: "grid", gridTemplateColumns: "1.4fr 1fr", gap: "10px" }}>
 								<label style={labelStyle}>
-									Διεύθυνση
+									Διεύθυνση (ΚΕΦΑΛΑΙΑ)
 									<input
 										type="text"
 										value={editForm.address}
-										onChange={(e) => setEditForm({ ...editForm, address: e.target.value })}
+										onChange={(e) => setEditForm({ ...editForm, address: toUpperClean(e.target.value) })}
 										style={inputStyle}
 									/>
 								</label>
@@ -1799,7 +1846,7 @@ export default function App() {
 						<div style={{ display: "grid", gap: "20px" }}>
 							<div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", borderBottom: "1px solid #e5e7eb", paddingBottom: "12px" }}>
 								<div>
-									<h2 style={{ margin: 0, fontSize: "20px", color: "#0f172a" }}>{selectedPatient.fullName}</h2>
+									<h2 style={{ margin: 0, fontSize: "20px", color: "#0f172a" }}>{toUpperClean(selectedPatient.fullName)}</h2>
 									<div style={{ display: "flex", flexWrap: "wrap", gap: "14px", marginTop: "6px", fontSize: "14px", color: "#475569" }}>
 										<span style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
 											<Smartphone size={14} /> Κιν: {selectedPatient.mobilePhone || "—"}
@@ -1809,7 +1856,7 @@ export default function App() {
 										</span>
 										{selectedPatient.address && (
 											<span style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
-												<MapPin size={14} /> {selectedPatient.address}
+												<MapPin size={14} /> {toUpperClean(selectedPatient.address)}
 											</span>
 										)}
 										<span style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
@@ -2095,7 +2142,7 @@ export default function App() {
 																fontWeight: "600"
 															}}
 														>
-															{formatDateTimeGreek(appt.date).split(" ")[1] || ""} · {appt.patientName} ({appt.treatment})
+															{formatDateTimeGreek(appt.date).split(" ")[1] || ""} · {toUpperClean(appt.patientName)} ({appt.treatment})
 														</span>
 													))}
 												</div>
