@@ -71,7 +71,7 @@ const TOOTH_FAVICON_HREF = `data:image/svg+xml,${encodeURIComponent(
 )}`;
 
 // Μοντέρνα αφηρημένη/γεωμετρική εικόνα φόντου (data URI SVG) για τη σελίδα σύνδεσης
-const MODERN_LOGIN_BG_IMAGE = `url("${loginBgImage}")`;
+
 const TREATMENT_PRESETS = [
 	"Έλεγχος / Διάγνωση",
 	"Καθαρισμός & Στίλβωση",
