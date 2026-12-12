@@ -51,6 +51,12 @@ import {
 } from "firebase/auth";
 import { db, auth } from "./firebase.js";
 
+const BROWSER_TAB_TITLE = "Ιατρείο Χρ.Μποσμπότη";
+const LOGIN_HEADER_TITLE = "Ιατρείο Χρήστου Μποσμπότη";
+
+// Μοντέρνα αφηρημένη/γεωμετρική εικόνα φόντου (data URI SVG) για τη σελίδα σύνδεσης
+const MODERN_LOGIN_BG_IMAGE = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1600 900' preserveAspectRatio='xMidYMid slice'%3E%3Cdefs%3E%3ClinearGradient id='g1' x1='0%25' y1='0%25' x2='100%25' y2='100%25'%3E%3Cstop offset='0%25' stop-color='%23071a2f'/%3E%3Cstop offset='50%25' stop-color='%230c3559'/%3E%3Cstop offset='100%25' stop-color='%23084c61'/%3E%3C/linearGradient%3E%3ClinearGradient id='g2' x1='0%25' y1='100%25' x2='100%25' y2='0%25'%3E%3Cstop offset='0%25' stop-color='%230284c7' stop-opacity='0.35'/%3E%3Cstop offset='100%25' stop-color='%232dd4bf' stop-opacity='0.18'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='1600' height='900' fill='url(%23g1)'/%3E%3Ccircle cx='1260' cy='190' r='310' fill='url(%23g2)'/%3E%3Ccircle cx='280' cy='760' r='360' fill='url(%23g2)'/%3E%3Cpath d='M0 620 Q 420 460 840 640 T 1600 540 L 1600 900 L 0 900 Z' fill='%23ffffff' fill-opacity='0.04'/%3E%3Cpath d='M0 240 Q 520 90 1040 270 T 1600 180' fill='none' stroke='%2338bdf8' stroke-opacity='0.22' stroke-width='2'/%3E%3Cpath d='M0 320 Q 560 180 1120 350 T 1600 260' fill='none' stroke='%235eead4' stroke-opacity='0.16' stroke-width='1.5'/%3E%3C/svg%3E")`;
+
 const TREATMENT_PRESETS = [
 	"Έλεγχος / Διάγνωση",
 	"Καθαρισμός & Στίλβωση",
@@ -559,6 +565,12 @@ export default function App() {
 	});
 
 	useEffect(() => {
+		if (typeof document !== "undefined") {
+			document.title = BROWSER_TAB_TITLE;
+		}
+	}, []);
+
+	useEffect(() => {
 		function handleResize() {
 			setIsMobile(window.innerWidth < 768);
 		}
@@ -663,64 +675,121 @@ export default function App() {
 
 	if (!user) {
 		return (
-			<main style={{ maxWidth: "420px", margin: isMobile ? "32px auto" : "70px auto", padding: "0 14px", fontFamily: "sans-serif", color: "#1f2937" }}>
-				<form
-					onSubmit={handleLogin}
-					style={{
-						display: "grid",
-						gap: "12px",
-						padding: isMobile ? "18px" : "24px",
-						backgroundColor: "#fff",
-						border: "1px solid #e2e8f0",
-						borderRadius: "12px",
-						boxShadow: "0 4px 16px rgba(15, 23, 42, 0.05)"
-					}}
-				>
-					<div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "4px" }}>
-						<Lock size={22} color="#0284c7" />
-						<div>
-							<h1 style={{ margin: 0, fontSize: "20px", color: "#0f172a" }}>Σύνδεση Οδοντιατρείου</h1>
-							<div style={{ fontSize: "12px", color: "#64748b" }}>Είσοδος εξουσιοδοτημένου χρήστη</div>
+			<div
+				style={{
+					minHeight: "100vh",
+					width: "100%",
+					boxSizing: "border-box",
+					backgroundImage: MODERN_LOGIN_BG_IMAGE,
+					backgroundSize: "cover",
+					backgroundPosition: "center",
+					backgroundRepeat: "no-repeat",
+					display: "flex",
+					alignItems: "center",
+					justifyContent: "center",
+					padding: isMobile ? "16px 12px" : "32px 16px",
+					fontFamily: "sans-serif"
+				}}
+			>
+				<main style={{ width: "100%", maxWidth: "440px", color: "#1f2937" }}>
+					<header
+						style={{
+							display: "flex",
+							alignItems: "center",
+							gap: "12px",
+							marginBottom: "14px",
+							padding: isMobile ? "12px 14px" : "14px 18px",
+							borderRadius: "12px",
+							backgroundColor: "rgba(15, 23, 42, 0.72)",
+							backdropFilter: "blur(10px)",
+							border: "1px solid rgba(255, 255, 255, 0.16)",
+							color: "#f8fafc"
+						}}
+					>
+						<div
+							style={{
+								width: "40px",
+								height: "40px",
+								borderRadius: "10px",
+								backgroundColor: "rgba(56, 189, 248, 0.18)",
+								border: "1px solid rgba(125, 211, 252, 0.35)",
+								display: "flex",
+								alignItems: "center",
+								justifyContent: "center",
+								flexShrink: 0
+							}}
+						>
+							<Stethoscope size={22} color="#38bdf8" />
 						</div>
-					</div>
-
-					<label style={labelStyle}>
-						Email
-						<input
-							type="email"
-							placeholder="name@clinic.gr"
-							value={loginEmail}
-							onChange={(e) => setLoginEmail(e.target.value)}
-							required
-							autoComplete="email"
-							style={inputStyle}
-						/>
-					</label>
-
-					<label style={labelStyle}>
-						Κωδικός πρόσβασης
-						<input
-							type="password"
-							placeholder="••••••••"
-							value={loginPassword}
-							onChange={(e) => setLoginPassword(e.target.value)}
-							required
-							autoComplete="current-password"
-							style={inputStyle}
-						/>
-					</label>
-
-					{loginError && (
-						<div style={{ padding: "8px 10px", borderRadius: "6px", backgroundColor: "#fef2f2", border: "1px solid #fecaca", color: "#b91c1c", fontSize: "13px" }}>
-							{loginError}
+						<div style={{ minWidth: 0 }}>
+							<div style={{ fontSize: isMobile ? "17px" : "19px", fontWeight: "700", letterSpacing: "-0.01em", lineHeight: 1.25 }}>
+								{LOGIN_HEADER_TITLE}
+							</div>
+							<div style={{ fontSize: "12px", color: "#cbd5e1", marginTop: "2px" }}>
+								Σύστημα Διαχείρισης Ασθενών & Ραντεβού
+							</div>
 						</div>
-					)}
+					</header>
 
-					<button type="submit" disabled={submittingLogin} style={primaryButtonStyle}>
-						{submittingLogin ? "Γίνεται σύνδεση..." : "Σύνδεση"}
-					</button>
-				</form>
-			</main>
+					<form
+						onSubmit={handleLogin}
+						style={{
+							display: "grid",
+							gap: "13px",
+							padding: isMobile ? "18px" : "24px",
+							backgroundColor: "rgba(255, 255, 255, 0.95)",
+							backdropFilter: "blur(12px)",
+							border: "1px solid rgba(226, 232, 240, 0.9)",
+							borderRadius: "14px",
+							boxShadow: "0 18px 40px rgba(2, 12, 27, 0.38)"
+						}}
+					>
+						<div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "2px" }}>
+							<Lock size={20} color="#0284c7" />
+							<div>
+								<h1 style={{ margin: 0, fontSize: "19px", color: "#0f172a" }}>Σύνδεση</h1>
+								<div style={{ fontSize: "12px", color: "#64748b" }}>Είσοδος εξουσιοδοτημένου χρήστη</div>
+							</div>
+						</div>
+
+						<label style={labelStyle}>
+							Email
+							<input
+								type="email"
+								placeholder="name@clinic.gr"
+								value={loginEmail}
+								onChange={(e) => setLoginEmail(e.target.value)}
+								required
+								autoComplete="email"
+								style={inputStyle}
+							/>
+						</label>
+
+						<label style={labelStyle}>
+							Κωδικός πρόσβασης
+							<input
+								type="password"
+								placeholder="••••••••"
+								value={loginPassword}
+								onChange={(e) => setLoginPassword(e.target.value)}
+								required
+								autoComplete="current-password"
+								style={inputStyle}
+							/>
+						</label>
+
+						{loginError && (
+							<div style={{ padding: "8px 10px", borderRadius: "6px", backgroundColor: "#fef2f2", border: "1px solid #fecaca", color: "#b91c1c", fontSize: "13px" }}>
+								{loginError}
+							</div>
+						)}
+
+						<button type="submit" disabled={submittingLogin} style={primaryButtonStyle}>
+							{submittingLogin ? "Γίνεται σύνδεση..." : "Σύνδεση"}
+						</button>
+					</form>
+				</main>
+			</div>
 		);
 	}
 
@@ -1298,7 +1367,7 @@ export default function App() {
 					<Stethoscope size={isMobile ? 24 : 28} color="#0284c7" style={{ flexShrink: 0 }} />
 					<div>
 						<h1 style={{ margin: 0, fontSize: isMobile ? "19px" : "24px" }}>
-							Οδοντιατρείο — {isDoctorView ? "Προφίλ Ιατρού" : "Γραμματεία"}
+							{LOGIN_HEADER_TITLE} — {isDoctorView ? "Προφίλ Ιατρού" : "Γραμματεία"}
 						</h1>
 						<div style={{ fontSize: "12px", color: "#64748b", marginTop: "2px", wordBreak: "break-word" }}>
 							{user.email} · {isDoctorView
