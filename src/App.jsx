@@ -99,6 +99,40 @@ const GREEK_WEEKDAYS = [
 const IMPORT_BATCH_SIZE = 100;
 const ROLE_STORAGE_KEY = "dentalClinicActiveRole";
 
+class AppErrorBoundary extends React.Component {
+	constructor(props) {
+		super(props);
+		this.state = { error: null };
+	}
+
+	static getDerivedStateFromError(error) {
+		return { error };
+	}
+
+	render() {
+		if (this.state.error) {
+			return (
+				<main style={{ maxWidth: "680px", margin: "48px auto", padding: "20px", fontFamily: "sans-serif" }}>
+					<div style={{ padding: "18px", borderRadius: "10px", backgroundColor: "#fef2f2", border: "1px solid #fecaca", color: "#991b1b" }}>
+						<h2 style={{ margin: "0 0 8px 0", fontSize: "18px" }}>Παρουσιάστηκε σφάλμα εφαρμογής</h2>
+						<pre style={{ whiteSpace: "pre-wrap", fontSize: "12px", backgroundColor: "#fff", padding: "10px", borderRadius: "6px", border: "1px solid #fee2e2", color: "#1f2937" }}>
+							{String(this.state.error?.message || this.state.error)}
+						</pre>
+						<button
+							type="button"
+							onClick={() => this.setState({ error: null })}
+							style={{ marginTop: "10px", padding: "8px 14px", borderRadius: "6px", border: "none", backgroundColor: "#0284c7", color: "#fff", fontWeight: "600", cursor: "pointer" }}
+						>
+							Δοκιμή ξανά
+						</button>
+					</div>
+				</main>
+			);
+		}
+		return this.props.children;
+	}
+}
+
 function toUpperClean(val) {
 	return String(val || "").toLocaleUpperCase("el-GR");
 }
@@ -436,8 +470,7 @@ function getAuthErrorMessage(error) {
 	return "Αποτυχία σύνδεσης. Ελέγξτε τα στοιχεία σας.";
 }
 
-export default function App() {
-	// Κατάσταση αυθεντικοποίησης
+function ClinicAppContent() {
 	const [user, setUser] = useState(null);
 	const [authLoading, setAuthLoading] = useState(true);
 	const [loginEmail, setLoginEmail] = useState("");
@@ -445,7 +478,6 @@ export default function App() {
 	const [loginError, setLoginError] = useState("");
 	const [submittingLogin, setSubmittingLogin] = useState(false);
 
-	// Ρόλος προβολής ανά συσκευή ("reception" | "doctor")
 	const [role, setRole] = useState(() => {
 		try {
 			const saved = window.localStorage.getItem(ROLE_STORAGE_KEY);
@@ -506,7 +538,7 @@ export default function App() {
 		doctorNotes: ""
 	});
 
-	// Κατάσταση νέου ραντεβού / θεραπείας / χρέωσης (εσωτερικά YYYY-MM-DDTHH:mm, ορατά dd-mm-yyyy & 24ωρη HH:mm)
+	// Κατάσταση νέου ραντεβού / θεραπείας / χρέωσης
 	const [visitDate, setVisitDate] = useState(() => getLocalNowInputValue());
 	const [visitDateInput, setVisitDateInput] = useState(() =>
 		isoDateToDdMmYyyy(getLocalNowInputValue().slice(0, 10))
@@ -719,6 +751,7 @@ export default function App() {
 
 	const isDoctorView = role === "doctor";
 	const todayStr = getLocalTodayString();
+	const selectedPatient = patients.find((p) => p.id === selectedId) || null;
 
 	const allAppointments = patients.flatMap((patient) => {
 		const visitsList = Array.isArray(patient.visits) ? patient.visits : [];
@@ -828,9 +861,10 @@ export default function App() {
 		e.preventDefault();
 		setQuickStatusMessage("");
 
-		const targetPatient = patients.find((p) => p.id === quickPatientId);
+		const targetId = quickPatientId || selectedId;
+		const targetPatient = patients.find((p) => p.id === targetId);
 		if (!targetPatient) {
-			setQuickStatusMessage("Επιλέξτε πρώτα ασθενή από την αναζήτηση ή τη λίστα.");
+			setQuickStatusMessage("Επιλέξτε πρώτα ασθενή από την αναζήτηση.");
 			return;
 		}
 
@@ -882,7 +916,6 @@ export default function App() {
 
 	const totalClinicReceivables = debtors.reduce((sum, p) => sum + p.balance, 0);
 
-	const selectedPatient = patients.find((p) => p.id === selectedId) || null;
 	const patientVisits = Array.isArray(selectedPatient?.visits)
 		? [...selectedPatient.visits].sort((a, b) => (b.date || "").localeCompare(a.date || ""))
 		: [];
@@ -3108,6 +3141,14 @@ export default function App() {
 				</section>
 			</div>
 		</main>
+	);
+}
+
+export default function App() {
+	return (
+		<AppErrorBoundary>
+			<ClinicAppContent />
+		</AppErrorBoundary>
 	);
 }
 
