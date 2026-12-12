@@ -695,63 +695,64 @@ export default function App() {
 		);
 	}
 
-	if (!user) {
-		return (
-			<div
-				style={{
-					minHeight: "100vh",
-					width: "100%",
-					boxSizing: "border-box",
-					backgroundImage: MODERN_LOGIN_BG_IMAGE,
-					backgroundSize: "cover",
-					backgroundPosition: "center",
-					backgroundRepeat: "no-repeat",
-					display: "flex",
-					alignItems: "center",
-					justifyContent: "center",
-					padding: isMobile ? "16px 12px" : "32px 16px",
-					fontFamily: "sans-serif"
-				}}
-			>
-				<main style={{ width: "100%", maxWidth: "440px", color: "#1f2937" }}>
-					<header
+if (!user) {
+	return (
+		<div
+			style={{
+				minHeight: "100dvh",
+				width: "100%",
+				boxSizing: "border-box",
+				backgroundImage: MODERN_LOGIN_BG_IMAGE,
+				backgroundSize: "cover",
+				backgroundPosition: isMobile ? "75% center" : "center",
+				backgroundRepeat: "no-repeat",
+				backgroundAttachment: isMobile ? "scroll" : "fixed",
+				display: "flex",
+				alignItems: "center",
+				justifyContent: "center",
+				padding: isMobile ? "16px 12px" : "32px 16px",
+				fontFamily: "sans-serif"
+			}}
+		>
+			<main style={{ width: "100%", maxWidth: "440px", color: "#1f2937" }}>
+				<header
+					style={{
+						display: "flex",
+						alignItems: "center",
+						gap: "12px",
+						marginBottom: "14px",
+						padding: isMobile ? "12px 14px" : "14px 18px",
+						borderRadius: "12px",
+						backgroundColor: "rgba(15, 23, 42, 0.72)",
+						backdropFilter: "blur(10px)",
+						border: "1px solid rgba(255, 255, 255, 0.16)",
+						color: "#f8fafc"
+					}}
+				>
+					<div
 						style={{
+							width: "40px",
+							height: "40px",
+							borderRadius: "10px",
+							backgroundColor: "rgba(56, 189, 248, 0.18)",
+							border: "1px solid rgba(125, 211, 252, 0.35)",
 							display: "flex",
 							alignItems: "center",
-							gap: "12px",
-							marginBottom: "14px",
-							padding: isMobile ? "12px 14px" : "14px 18px",
-							borderRadius: "12px",
-							backgroundColor: "rgba(15, 23, 42, 0.72)",
-							backdropFilter: "blur(10px)",
-							border: "1px solid rgba(255, 255, 255, 0.16)",
-							color: "#f8fafc"
+							justifyContent: "center",
+							flexShrink: 0
 						}}
 					>
-						<div
-							style={{
-								width: "40px",
-								height: "40px",
-								borderRadius: "10px",
-								backgroundColor: "rgba(56, 189, 248, 0.18)",
-								border: "1px solid rgba(125, 211, 252, 0.35)",
-								display: "flex",
-								alignItems: "center",
-								justifyContent: "center",
-								flexShrink: 0
-							}}
-						>
-							<Stethoscope size={22} color="#38bdf8" />
+						<Stethoscope size={22} color="#38bdf8" />
+					</div>
+					<div style={{ minWidth: 0 }}>
+						<div style={{ fontSize: isMobile ? "17px" : "19px", fontWeight: "700", letterSpacing: "-0.01em", lineHeight: 1.25 }}>
+							{LOGIN_HEADER_TITLE}
 						</div>
-						<div style={{ minWidth: 0 }}>
-							<div style={{ fontSize: isMobile ? "17px" : "19px", fontWeight: "700", letterSpacing: "-0.01em", lineHeight: 1.25 }}>
-								{LOGIN_HEADER_TITLE}
-							</div>
-							<div style={{ fontSize: "12px", color: "#cbd5e1", marginTop: "2px" }}>
-								Σύστημα Διαχείρισης Ασθενών & Ραντεβού
-							</div>
+						<div style={{ fontSize: "12px", color: "#cbd5e1", marginTop: "2px" }}>
+							Σύστημα Διαχείρισης Ασθενών & Ραντεβού
 						</div>
-					</header>
+					</div>
+				</header>
 
 					<form
 						onSubmit={handleLogin}
