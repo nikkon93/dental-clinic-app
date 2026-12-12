@@ -27,7 +27,11 @@ import {
 	UserCheck,
 	LogOut,
 	Lock,
-	Upload
+	Upload,
+	IdCard,
+	CalendarRange,
+	ChevronLeft,
+	ChevronRight
 } from "lucide-react";
 import {
 	collection,
@@ -88,6 +92,10 @@ const ROLE_STORAGE_KEY = "dentalClinicActiveRole";
 
 function toUpperClean(val) {
 	return String(val || "").toLocaleUpperCase("el-GR");
+}
+
+function sanitizeAmka(val) {
+	return String(val || "").replace(/\D/g, "").slice(0, 11);
 }
 
 function toIsoDateFromParts(year, month, day) {
@@ -231,6 +239,32 @@ function buildDailyTimeSlots(dayAppointments) {
 	return slots;
 }
 
+function buildVerticalDayAgendaRows(dayAppointments) {
+	const startTotal = CLINIC_HOURS.startHour * 60 + CLINIC_HOURS.startMinute;
+	const endTotal = CLINIC_HOURS.endHour * 60 + CLINIC_HOURS.endMinute;
+	const step = CLINIC_HOURS.stepMinutes;
+
+	const rows = [];
+	for (let mins = startTotal; mins <= endTotal; mins += step) {
+		const slotAppts = dayAppointments.filter((a) => {
+			const bookedMin = parseMinutesFromDateTime(a.date);
+			return bookedMin !== null && Math.abs(bookedMin - mins) < step;
+		});
+		rows.push({
+			minutes: mins,
+			label: formatMinutesToHHMM(mins),
+			appointments: slotAppts
+		});
+	}
+
+	const extraAppts = dayAppointments.filter((a) => {
+		const bookedMin = parseMinutesFromDateTime(a.date);
+		return bookedMin === null || bookedMin < startTotal || bookedMin > endTotal;
+	});
+
+	return { rows, extraAppts };
+}
+
 function getPatientBalance(patient) {
 	const visitsList = Array.isArray(patient?.visits) ? patient.visits : [];
 	return visitsList.reduce(
@@ -316,7 +350,7 @@ function mapCsvToPatients(csvText) {
 
 	const rawHeaders = rows[0].map((h) => String(h || "").trim().toUpperCase());
 	const hasHeader = rawHeaders.some((h) =>
-		["SURNAME_NAME", "ADDRES", "ADDRESS", "MOBILE", "HOME_NUMBER", "COMMENTS"].includes(h)
+		["SURNAME_NAME", "ADDRES", "ADDRESS", "MOBILE", "HOME_NUMBER", "COMMENTS", "AMKA"].includes(h)
 	);
 
 	const idxName = hasHeader ? rawHeaders.indexOf("SURNAME_NAME") : 0;
@@ -328,6 +362,7 @@ function mapCsvToPatients(csvText) {
 	const idxMobile = hasHeader ? rawHeaders.indexOf("MOBILE") : 2;
 	const idxHome = hasHeader ? rawHeaders.indexOf("HOME_NUMBER") : 3;
 	const idxComments = hasHeader ? rawHeaders.indexOf("COMMENTS") : 4;
+	const idxAmka = hasHeader ? rawHeaders.indexOf("AMKA") : -1;
 
 	const dataRows = hasHeader ? rows.slice(1) : rows;
 	const baseTime = Date.now();
@@ -341,6 +376,7 @@ function mapCsvToPatients(csvText) {
 			const rawMobile = cols[idxMobile >= 0 ? idxMobile : 2] || "";
 			const rawHome = cols[idxHome >= 0 ? idxHome : 3] || "";
 			const rawComments = String(cols[idxComments >= 0 ? idxComments : 4] || "").trim();
+			const amka = idxAmka >= 0 ? sanitizeAmka(cols[idxAmka] || "") : "";
 
 			const mobileParsed = splitPhoneAndExtra(rawMobile);
 			const homeParsed = splitPhoneAndExtra(rawHome);
@@ -371,6 +407,7 @@ function mapCsvToPatients(csvText) {
 
 			return {
 				fullName,
+				amka,
 				mobilePhone,
 				homePhone,
 				phone: mobilePhone || homePhone,
@@ -428,6 +465,13 @@ export default function App() {
 	const [agendaTab, setAgendaTab] = useState("today");
 	const [weekAnchor, setWeekAnchor] = useState("today");
 
+	// Προεπισκόπηση ατζέντας ημέρας (ημερομηνία σαν header, κάθετα οι ώρες)
+	const [showDayPreview, setShowDayPreview] = useState(false);
+	const [previewIsoDate, setPreviewIsoDate] = useState(() => getLocalTodayString());
+	const [previewDateInput, setPreviewDateInput] = useState(() =>
+		isoDateToDdMmYyyy(getLocalTodayString())
+	);
+
 	// Εισαγωγή CSV σε παρτίδες
 	const [stagedCsvPatients, setStagedCsvPatients] = useState([]);
 	const [csvFileName, setCsvFileName] = useState("");
@@ -437,6 +481,7 @@ export default function App() {
 
 	// Κατάσταση φόρμας νέου ασθενή
 	const [fullName, setFullName] = useState("");
+	const [amka, setAmka] = useState("");
 	const [mobilePhone, setMobilePhone] = useState("");
 	const [homePhone, setHomePhone] = useState("");
 	const [address, setAddress] = useState("");
@@ -451,6 +496,7 @@ export default function App() {
 	const [isEditing, setIsEditing] = useState(false);
 	const [editForm, setEditForm] = useState({
 		fullName: "",
+		amka: "",
 		mobilePhone: "",
 		homePhone: "",
 		address: "",
@@ -517,6 +563,7 @@ export default function App() {
 				setIsEditing(false);
 				setEditingVisitId(null);
 				setEditingXrayId(null);
+				setShowDayPreview(false);
 			}
 		});
 
@@ -675,6 +722,7 @@ export default function App() {
 				patientId: patient.id,
 				patientName: patient.fullName || "ΧΩΡΙΣ ΟΝΟΜΑ",
 				patientPhone: patient.mobilePhone || patient.homePhone || patient.phone || "",
+				patientAmka: patient.amka || "",
 				datePart: String(v.date).slice(0, 10)
 			}));
 	});
@@ -695,6 +743,24 @@ export default function App() {
 			: [...todayAppointments, ...upcomingAppointments].sort((a, b) =>
 					(a.date || "").localeCompare(b.date || "")
 			  );
+
+	const previewDayAppointments = allAppointments
+		.filter((a) => a.datePart === previewIsoDate)
+		.sort((a, b) => (a.date || "").localeCompare(b.date || ""));
+
+	const { rows: previewVerticalRows, extraAppts: previewExtraAppts } =
+		buildVerticalDayAgendaRows(previewDayAppointments);
+
+	function handleChangePreviewIsoDate(nextIso) {
+		const cleanIso = nextIso || todayStr;
+		setPreviewIsoDate(cleanIso);
+		setPreviewDateInput(isoDateToDdMmYyyy(cleanIso));
+	}
+
+	function handleOpenDayPreview(targetIso = todayStr) {
+		handleChangePreviewIsoDate(targetIso);
+		setShowDayPreview(true);
+	}
 
 	const selectedVisitDatePart = String(visitDate || "").slice(0, 10) || todayStr;
 	const selectedVisitMinutes = parseMinutesFromDateTime(visitDate);
@@ -816,12 +882,14 @@ export default function App() {
 		const cleanName = toUpperClean(fullName).trim();
 		if (!cleanName) return;
 
+		const cleanAmka = sanitizeAmka(amka);
 		const cleanMobile = mobilePhone.trim();
 		const cleanHome = homePhone.trim();
 		const cleanAddress = toUpperClean(address).trim();
 
 		const docRef = await addDoc(collection(db, "patients"), {
 			fullName: cleanName,
+			amka: cleanAmka,
 			mobilePhone: cleanMobile,
 			homePhone: cleanHome,
 			phone: cleanMobile || cleanHome,
@@ -837,6 +905,7 @@ export default function App() {
 		});
 
 		setFullName("");
+		setAmka("");
 		setMobilePhone("");
 		setHomePhone("");
 		setAddress("");
@@ -859,6 +928,7 @@ export default function App() {
 		setEditingXrayId(null);
 		setEditForm({
 			fullName: toUpperClean(patient.fullName || ""),
+			amka: sanitizeAmka(patient.amka || ""),
 			mobilePhone: patient.mobilePhone || (!patient.homePhone ? patient.phone || "" : ""),
 			homePhone: patient.homePhone || "",
 			address: toUpperClean(patient.address || ""),
@@ -881,6 +951,7 @@ export default function App() {
 		if (!selectedPatient) return;
 		setEditForm({
 			fullName: toUpperClean(selectedPatient.fullName || ""),
+			amka: sanitizeAmka(selectedPatient.amka || ""),
 			mobilePhone: selectedPatient.mobilePhone || (!selectedPatient.homePhone ? selectedPatient.phone || "" : ""),
 			homePhone: selectedPatient.homePhone || "",
 			address: toUpperClean(selectedPatient.address || ""),
@@ -898,6 +969,7 @@ export default function App() {
 		const cleanName = toUpperClean(editForm.fullName).trim();
 		if (!selectedPatient || !cleanName) return;
 
+		const cleanAmka = sanitizeAmka(editForm.amka);
 		const cleanMobile = editForm.mobilePhone.trim();
 		const cleanHome = editForm.homePhone.trim();
 		const cleanAddress = toUpperClean(editForm.address).trim();
@@ -905,6 +977,7 @@ export default function App() {
 		const patientRef = doc(db, "patients", selectedPatient.id);
 		await updateDoc(patientRef, {
 			fullName: cleanName,
+			amka: cleanAmka,
 			mobilePhone: cleanMobile,
 			homePhone: cleanHome,
 			phone: cleanMobile || cleanHome,
@@ -1169,6 +1242,7 @@ export default function App() {
 				const matchesQuery =
 					!trimmedSearch ||
 					(p.fullName || "").toLowerCase().includes(trimmedSearch) ||
+					(p.amka || "").includes(search.trim()) ||
 					(p.mobilePhone || "").includes(search.trim()) ||
 					(p.homePhone || "").includes(search.trim()) ||
 					(p.phone || "").includes(search.trim()) ||
@@ -1200,6 +1274,24 @@ export default function App() {
 				</div>
 
 				<div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+					<button
+						type="button"
+						onClick={() =>
+							showDayPreview
+								? setShowDayPreview(false)
+								: handleOpenDayPreview(selectedVisitDatePart || todayStr)
+						}
+						style={{
+							...secondaryButtonStyle,
+							backgroundColor: showDayPreview ? "#0284c7" : "#f0f9ff",
+							color: showDayPreview ? "#fff" : "#0369a1",
+							borderColor: "#7dd3fc"
+						}}
+					>
+						<CalendarRange size={15} />
+						{showDayPreview ? "Κλείσιμο Προεπισκόπησης" : "Προεπισκόπηση Ημέρας"}
+					</button>
+
 					<div
 						role="group"
 						aria-label="Επιλογή προφίλ χρήστη"
@@ -1272,6 +1364,240 @@ export default function App() {
 				</div>
 			</header>
 
+			{/* Προεπισκόπηση Ατζέντας Ημέρας (Ημερομηνία σαν Header, Κάθετα οι Ώρες) */}
+			{showDayPreview && (
+				<section
+					style={{
+						marginBottom: "24px",
+						border: "1.5px solid #0284c7",
+						borderRadius: "10px",
+						backgroundColor: "#fff",
+						overflow: "hidden",
+						boxShadow: "0 4px 14px rgba(2, 132, 199, 0.08)"
+					}}
+				>
+					<div
+						style={{
+							display: "flex",
+							justifyContent: "space-between",
+							alignItems: "center",
+							flexWrap: "wrap",
+							gap: "10px",
+							padding: "12px 16px",
+							backgroundColor: "#0f172a",
+							color: "#fff"
+						}}
+					>
+						<div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+							<CalendarRange size={18} color="#38bdf8" />
+							<div>
+								<div style={{ fontSize: "16px", fontWeight: "700" }}>
+									{getWeekdayLabelGreek(previewIsoDate)} {formatDateGreek(previewIsoDate)}
+									{previewIsoDate === todayStr ? " · ΣΗΜΕΡΑ" : ""}
+								</div>
+								<div style={{ fontSize: "12px", color: "#cbd5e1" }}>
+									Προεπισκόπηση Ατζέντας Ημέρας · {previewDayAppointments.length} κλεισμένα ραντεβού
+								</div>
+							</div>
+						</div>
+
+						<div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
+							<button
+								type="button"
+								onClick={() => handleChangePreviewIsoDate(addDaysToIsoDate(previewIsoDate, -1))}
+								title="Προηγούμενη ημέρα"
+								style={{ ...secondaryButtonStyle, padding: "6px 8px" }}
+							>
+								<ChevronLeft size={15} />
+							</button>
+
+							<input
+								type="text"
+								inputMode="numeric"
+								placeholder="dd-mm-yyyy"
+								value={previewDateInput}
+								onChange={(e) => {
+									const val = e.target.value;
+									setPreviewDateInput(val);
+									const parsed = ddMmYyyyToIsoDate(val);
+									if (parsed) setPreviewIsoDate(parsed);
+								}}
+								onBlur={() => {
+									const parsed = ddMmYyyyToIsoDate(previewDateInput);
+									if (parsed) {
+										setPreviewIsoDate(parsed);
+										setPreviewDateInput(isoDateToDdMmYyyy(parsed));
+									} else {
+										setPreviewDateInput(isoDateToDdMmYyyy(previewIsoDate));
+									}
+								}}
+								style={{ ...inputStyle, width: "118px", padding: "6px 8px", fontSize: "13px", backgroundColor: "#fff", color: "#0f172a" }}
+							/>
+
+							<button
+								type="button"
+								onClick={() => handleChangePreviewIsoDate(addDaysToIsoDate(previewIsoDate, 1))}
+								title="Επόμενη ημέρα"
+								style={{ ...secondaryButtonStyle, padding: "6px 8px" }}
+							>
+								<ChevronRight size={15} />
+							</button>
+
+							<button
+								type="button"
+								onClick={() => handleChangePreviewIsoDate(todayStr)}
+								style={{ ...secondaryButtonStyle, padding: "6px 10px" }}
+							>
+								Σήμερα
+							</button>
+
+							<button
+								type="button"
+								onClick={() => setShowDayPreview(false)}
+								title="Κλείσιμο"
+								style={{ ...secondaryButtonStyle, padding: "6px 8px" }}
+							>
+								<X size={15} />
+							</button>
+						</div>
+					</div>
+
+					<div style={{ maxHeight: "440px", overflowY: "auto" }}>
+						<table style={{ width: "100%", borderCollapse: "collapse", fontSize: "13px" }}>
+							<thead>
+								<tr style={{ backgroundColor: "#f0f9ff", borderBottom: "2px solid #bae6fd" }}>
+									<th style={{ width: "92px", padding: "9px 12px", textAlign: "left", color: "#0369a1", borderRight: "1px solid #e2e8f0" }}>
+										ΩΡΑ
+									</th>
+									<th style={{ padding: "9px 12px", textAlign: "left", color: "#0f172a" }}>
+										{getWeekdayLabelGreek(previewIsoDate).toUpperCase()} {formatDateGreek(previewIsoDate)} — ΡΑΝΤΕΒΟΥ ΑΤΖΕΝΤΑΣ
+									</th>
+								</tr>
+							</thead>
+							<tbody>
+								{previewVerticalRows.map((row) => {
+									const hasAppt = row.appointments.length > 0;
+									return (
+										<tr
+											key={row.label}
+											style={{
+												borderBottom: "1px solid #e2e8f0",
+												backgroundColor: hasAppt ? "#fffbeb" : "#fff"
+											}}
+										>
+											<td
+												style={{
+													padding: "8px 12px",
+													fontWeight: "700",
+													color: hasAppt ? "#92400e" : "#475569",
+													borderRight: "1px solid #e2e8f0",
+													verticalAlign: "top",
+													backgroundColor: hasAppt ? "#fef3c7" : "#f8fafc"
+												}}
+											>
+												{row.label}
+											</td>
+											<td style={{ padding: "7px 12px", verticalAlign: "top" }}>
+												{!hasAppt ? (
+													<button
+														type="button"
+														onClick={() => {
+															setVisitDate(`${previewIsoDate}T${row.label}`);
+															setShowDayPreview(false);
+														}}
+														style={{
+															background: "transparent",
+															border: "none",
+															padding: "2px 4px",
+															fontSize: "12px",
+															color: "#94a3b8",
+															cursor: "pointer"
+														}}
+													>
+														— Ελεύθερο (κλικ για επιλογή ώρας)
+													</button>
+												) : (
+													<div style={{ display: "grid", gap: "6px" }}>
+														{row.appointments.map((appt) => (
+															<div
+																key={`${appt.patientId}-${appt.id}`}
+																style={{
+																	display: "flex",
+																	justifyContent: "space-between",
+																	alignItems: "center",
+																	flexWrap: "wrap",
+																	gap: "8px",
+																	padding: "6px 10px",
+																	borderRadius: "6px",
+																	backgroundColor: "#fff",
+																	border: "1px solid #fcd34d"
+																}}
+															>
+																<div>
+																	<strong style={{ color: "#0f172a" }}>{toUpperClean(appt.patientName)}</strong>
+																	<span style={{ color: "#334155" }}> · {appt.treatment}</span>
+																	{appt.tooth && (
+																		<span style={{ color: "#475569" }}> (Δόντι: {appt.tooth})</span>
+																	)}
+																	{appt.patientPhone && (
+																		<span style={{ color: "#64748b" }}> · {appt.patientPhone}</span>
+																	)}
+																	{appt.notes && (
+																		<div style={{ fontSize: "12px", color: "#64748b", marginTop: "2px" }}>
+																			{appt.notes}
+																		</div>
+																	)}
+																</div>
+																<button
+																	type="button"
+																	onClick={() => {
+																		handleSelectPatientById(appt.patientId);
+																		setShowDayPreview(false);
+																	}}
+																	style={secondaryButtonStyle}
+																>
+																	Καρτέλα
+																</button>
+															</div>
+														))}
+													</div>
+												)}
+											</td>
+										</tr>
+									);
+								})}
+
+								{previewExtraAppts.map((appt) => (
+									<tr key={`${appt.patientId}-${appt.id}`} style={{ borderBottom: "1px solid #e2e8f0", backgroundColor: "#fffbeb" }}>
+										<td style={{ padding: "8px 12px", fontWeight: "700", color: "#92400e", borderRight: "1px solid #e2e8f0", backgroundColor: "#fef3c7" }}>
+											{formatDateTimeGreek(appt.date).split(" ")[1] || "—"}
+										</td>
+										<td style={{ padding: "7px 12px" }}>
+											<div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+												<div>
+													<strong>{toUpperClean(appt.patientName)}</strong> · {appt.treatment}
+													{appt.patientPhone ? ` · ${appt.patientPhone}` : ""}
+												</div>
+												<button
+													type="button"
+													onClick={() => {
+														handleSelectPatientById(appt.patientId);
+														setShowDayPreview(false);
+													}}
+													style={secondaryButtonStyle}
+												>
+													Καρτέλα
+												</button>
+											</div>
+										</td>
+									</tr>
+								))}
+							</tbody>
+						</table>
+					</div>
+				</section>
+			)}
+
 			{!isDoctorView && (
 				<section style={{ marginBottom: "24px", padding: "16px", backgroundColor: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: "10px" }}>
 					<div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px", marginBottom: "12px" }}>
@@ -1281,6 +1607,19 @@ export default function App() {
 						</h2>
 
 						<div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+							<button
+								type="button"
+								onClick={() => handleOpenDayPreview(todayStr)}
+								style={{
+									...secondaryButtonStyle,
+									backgroundColor: "#e0f2fe",
+									color: "#0369a1",
+									borderColor: "#7dd3fc"
+								}}
+							>
+								<CalendarRange size={14} />
+								Προεπισκόπηση Ημέρας
+							</button>
 							<button
 								type="button"
 								onClick={() => setAgendaTab("today")}
@@ -1397,7 +1736,7 @@ export default function App() {
 							<Search size={18} color="#64748b" />
 							<input
 								type="text"
-								placeholder="Αναζήτηση: όνομα, τηλέφωνο, περιοχή..."
+								placeholder="Αναζήτηση: όνομα, ΑΜΚΑ, τηλέφωνο, περιοχή..."
 								value={search}
 								onChange={(e) => setSearch(e.target.value)}
 								style={{ flex: 1, padding: "10px 4px", border: "none", outline: "none", fontSize: "14px" }}
@@ -1489,8 +1828,10 @@ export default function App() {
 														</span>
 													)}
 												</div>
-												{(primaryPhone || patient.address) && (
+												{(primaryPhone || patient.address || patient.amka) && (
 													<div style={{ fontSize: "12px", color: "#475569", marginTop: "2px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+														{patient.amka ? `ΑΜΚΑ: ${patient.amka}` : ""}
+														{patient.amka && (primaryPhone || patient.address) ? " · " : ""}
 														{primaryPhone ? `Τηλ: ${primaryPhone}` : ""}
 														{primaryPhone && patient.address ? " · " : ""}
 														{toUpperClean(patient.address)}
@@ -1516,7 +1857,7 @@ export default function App() {
 
 								{matchingPatients.length > 25 && (
 									<div style={{ fontSize: "11px", color: "#475569", textAlign: "center", padding: "6px 4px", backgroundColor: "#fffbeb", borderRadius: "6px", border: "1px solid #fde68a" }}>
-										Βρέθηκαν {matchingPatients.length} εγγραφές. Προσθέστε μικρό όνομα, τηλέφωνο ή περιοχή για πιο άμεσο φιλτράρισμα.
+										Βρέθηκαν {matchingPatients.length} εγγραφές. Προσθέστε μικρό όνομα, ΑΜΚΑ, τηλέφωνο ή περιοχή για πιο άμεσο φιλτράρισμα.
 									</div>
 								)}
 
@@ -1608,6 +1949,7 @@ export default function App() {
 										{stagedCsvPatients.slice(0, 5).map((item, idx) => (
 											<div key={idx}>
 												<strong>{item.fullName}</strong>
+												{item.amka ? ` · ΑΜΚΑ: ${item.amka}` : ""}
 												{item.address ? ` · ${item.address}` : ""}
 												{item.mobilePhone ? ` · Κιν: ${item.mobilePhone}` : ""}
 												{item.homePhone ? ` · Σταθ: ${item.homePhone}` : ""}
@@ -1651,6 +1993,15 @@ export default function App() {
 								value={fullName}
 								onChange={(e) => setFullName(toUpperClean(e.target.value))}
 								required
+								style={inputStyle}
+							/>
+							<input
+								type="text"
+								inputMode="numeric"
+								maxLength={11}
+								placeholder="ΑΜΚΑ (11 ψηφία)"
+								value={amka}
+								onChange={(e) => setAmka(sanitizeAmka(e.target.value))}
 								style={inputStyle}
 							/>
 							<div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" }}>
@@ -1740,16 +2091,31 @@ export default function App() {
 								</button>
 							</div>
 
-							<label style={labelStyle}>
-								Ονοματεπώνυμο (ΚΕΦΑΛΑΙΑ) *
-								<input
-									type="text"
-									value={editForm.fullName}
-									onChange={(e) => setEditForm({ ...editForm, fullName: toUpperClean(e.target.value) })}
-									required
-									style={inputStyle}
-								/>
-							</label>
+							<div style={{ display: "grid", gridTemplateColumns: "1.5fr 1fr", gap: "10px" }}>
+								<label style={labelStyle}>
+									Ονοματεπώνυμο (ΚΕΦΑΛΑΙΑ) *
+									<input
+										type="text"
+										value={editForm.fullName}
+										onChange={(e) => setEditForm({ ...editForm, fullName: toUpperClean(e.target.value) })}
+										required
+										style={inputStyle}
+									/>
+								</label>
+
+								<label style={labelStyle}>
+									ΑΜΚΑ
+									<input
+										type="text"
+										inputMode="numeric"
+										maxLength={11}
+										placeholder="11 ψηφία"
+										value={editForm.amka}
+										onChange={(e) => setEditForm({ ...editForm, amka: sanitizeAmka(e.target.value) })}
+										style={inputStyle}
+									/>
+								</label>
+							</div>
 
 							<div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
 								<label style={labelStyle}>
@@ -1848,6 +2214,9 @@ export default function App() {
 								<div>
 									<h2 style={{ margin: 0, fontSize: "20px", color: "#0f172a" }}>{toUpperClean(selectedPatient.fullName)}</h2>
 									<div style={{ display: "flex", flexWrap: "wrap", gap: "14px", marginTop: "6px", fontSize: "14px", color: "#475569" }}>
+										<span style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
+											<IdCard size={14} /> ΑΜΚΑ: {selectedPatient.amka || "—"}
+										</span>
 										<span style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
 											<Smartphone size={14} /> Κιν: {selectedPatient.mobilePhone || "—"}
 										</span>
@@ -1949,10 +2318,20 @@ export default function App() {
 									</div>
 
 									<form onSubmit={handleAddVisit} style={{ display: "grid", gap: "12px", padding: "14px", backgroundColor: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: "8px" }}>
-										<h3 style={{ margin: 0, fontSize: "15px", color: "#0f172a", display: "flex", alignItems: "center", gap: "6px" }}>
-											<PlusCircle size={17} color="#0284c7" />
-											Νέο Ραντεβού / Θεραπεία & Χρέωση ({formatDateTimeGreek(visitDate)})
-										</h3>
+										<div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px" }}>
+											<h3 style={{ margin: 0, fontSize: "15px", color: "#0f172a", display: "flex", alignItems: "center", gap: "6px" }}>
+												<PlusCircle size={17} color="#0284c7" />
+												Νέο Ραντεβού / Θεραπεία & Χρέωση ({formatDateTimeGreek(visitDate)})
+											</h3>
+											<button
+												type="button"
+												onClick={() => handleOpenDayPreview(selectedVisitDatePart)}
+												style={{ ...secondaryButtonStyle, backgroundColor: "#fff", color: "#0369a1", borderColor: "#7dd3fc" }}
+											>
+												<CalendarRange size={14} />
+												Προεπισκόπηση {formatDateGreek(selectedVisitDatePart)}
+											</button>
+										</div>
 
 										<div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: "8px" }}>
 											<div style={{ display: "grid", gridTemplateColumns: "1.2fr 0.8fr", gap: "8px" }}>
