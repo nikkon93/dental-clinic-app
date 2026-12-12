@@ -54,6 +54,20 @@ import { db, auth } from "./firebase.js";
 const BROWSER_TAB_TITLE = "Ιατρείο Χρ.Μποσμπότη";
 const LOGIN_HEADER_TITLE = "Ιατρείο Χρήστου Μποσμπότη";
 
+// Μοντέρνο favicon σε σχήμα δοντιού (data URI SVG)
+const TOOTH_FAVICON_HREF = `data:image/svg+xml,${encodeURIComponent(
+	`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+		<defs>
+			<linearGradient id="toothGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+				<stop offset="0%" stop-color="#38bdf8"/>
+				<stop offset="100%" stop-color="#0284c7"/>
+			</linearGradient>
+		</defs>
+		<path fill="url(#toothGrad)" stroke="#0f172a" stroke-width="2.5" stroke-linejoin="round" d="M20 9c-6.5 0-11 5.2-11 12.2 0 5.5 2.4 9.5 4.2 14.3 2.1 5.6 2.8 12.9 3.7 18.8.4 2.6 2.2 3.7 4.2 3.7 2.2 0 3.7-1.6 4.4-4.8l1.6-7.6c.4-1.8 1.5-2.7 2.5-2.7s2.1.9 2.5 2.7l1.6 7.6c.7 3.2 2.2 4.8 4.4 4.8 2 0 3.8-1.1 4.2-3.7.9-5.9 1.6-13.2 3.7-18.8 1.8-4.8 4.2-8.8 4.2-14.3C55 14.2 50.5 9 44 9c-4.4 0-7.7 2.1-12 2.1S24.4 9 20 9z"/>
+		<path fill="none" stroke="#ffffff" stroke-opacity="0.65" stroke-width="2.5" stroke-linecap="round" d="M17.5 15.5c-1.8 1.6-2.8 4.2-2.8 7"/>
+	</svg>`
+)}`;
+
 // Μοντέρνα αφηρημένη/γεωμετρική εικόνα φόντου (data URI SVG) για τη σελίδα σύνδεσης
 const MODERN_LOGIN_BG_IMAGE = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1600 900' preserveAspectRatio='xMidYMid slice'%3E%3Cdefs%3E%3ClinearGradient id='g1' x1='0%25' y1='0%25' x2='100%25' y2='100%25'%3E%3Cstop offset='0%25' stop-color='%23071a2f'/%3E%3Cstop offset='50%25' stop-color='%230c3559'/%3E%3Cstop offset='100%25' stop-color='%23084c61'/%3E%3C/linearGradient%3E%3ClinearGradient id='g2' x1='0%25' y1='100%25' x2='100%25' y2='0%25'%3E%3Cstop offset='0%25' stop-color='%230284c7' stop-opacity='0.35'/%3E%3Cstop offset='100%25' stop-color='%232dd4bf' stop-opacity='0.18'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='1600' height='900' fill='url(%23g1)'/%3E%3Ccircle cx='1260' cy='190' r='310' fill='url(%23g2)'/%3E%3Ccircle cx='280' cy='760' r='360' fill='url(%23g2)'/%3E%3Cpath d='M0 620 Q 420 460 840 640 T 1600 540 L 1600 900 L 0 900 Z' fill='%23ffffff' fill-opacity='0.04'/%3E%3Cpath d='M0 240 Q 520 90 1040 270 T 1600 180' fill='none' stroke='%2338bdf8' stroke-opacity='0.22' stroke-width='2'/%3E%3Cpath d='M0 320 Q 560 180 1120 350 T 1600 260' fill='none' stroke='%235eead4' stroke-opacity='0.16' stroke-width='1.5'/%3E%3C/svg%3E")`;
 
@@ -565,9 +579,17 @@ export default function App() {
 	});
 
 	useEffect(() => {
-		if (typeof document !== "undefined") {
-			document.title = BROWSER_TAB_TITLE;
+		if (typeof document === "undefined") return;
+		document.title = BROWSER_TAB_TITLE;
+
+		let iconLink = document.querySelector("link[rel~='icon']");
+		if (!iconLink) {
+			iconLink = document.createElement("link");
+			iconLink.rel = "icon";
+			document.head.appendChild(iconLink);
 		}
+		iconLink.type = "image/svg+xml";
+		iconLink.href = TOOTH_FAVICON_HREF;
 	}, []);
 
 	useEffect(() => {
