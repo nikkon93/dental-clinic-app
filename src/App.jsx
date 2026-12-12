@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-const MODERN_LOGIN_BG_IMAGE = `url("${loginBgImage}")`;
+import loginBgImage from "./login-bg.png";
 import {
 	UserPlus,
 	Search,
