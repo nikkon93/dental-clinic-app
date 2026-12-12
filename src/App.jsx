@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+const MODERN_LOGIN_BG_IMAGE = `url("${loginBgImage}")`;
 import {
 	UserPlus,
 	Search,
@@ -70,8 +71,7 @@ const TOOTH_FAVICON_HREF = `data:image/svg+xml,${encodeURIComponent(
 )}`;
 
 // Μοντέρνα αφηρημένη/γεωμετρική εικόνα φόντου (data URI SVG) για τη σελίδα σύνδεσης
-const MODERN_LOGIN_BG_IMAGE = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1600 900' preserveAspectRatio='xMidYMid slice'%3E%3Cdefs%3E%3ClinearGradient id='g1' x1='0%25' y1='0%25' x2='100%25' y2='100%25'%3E%3Cstop offset='0%25' stop-color='%23071a2f'/%3E%3Cstop offset='50%25' stop-color='%230c3559'/%3E%3Cstop offset='100%25' stop-color='%23084c61'/%3E%3C/linearGradient%3E%3ClinearGradient id='g2' x1='0%25' y1='100%25' x2='100%25' y2='0%25'%3E%3Cstop offset='0%25' stop-color='%230284c7' stop-opacity='0.35'/%3E%3Cstop offset='100%25' stop-color='%232dd4bf' stop-opacity='0.18'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='1600' height='900' fill='url(%23g1)'/%3E%3Ccircle cx='1260' cy='190' r='310' fill='url(%23g2)'/%3E%3Ccircle cx='280' cy='760' r='360' fill='url(%23g2)'/%3E%3Cpath d='M0 620 Q 420 460 840 640 T 1600 540 L 1600 900 L 0 900 Z' fill='%23ffffff' fill-opacity='0.04'/%3E%3Cpath d='M0 240 Q 520 90 1040 270 T 1600 180' fill='none' stroke='%2338bdf8' stroke-opacity='0.22' stroke-width='2'/%3E%3Cpath d='M0 320 Q 560 180 1120 350 T 1600 260' fill='none' stroke='%235eead4' stroke-opacity='0.16' stroke-width='1.5'/%3E%3C/svg%3E")`;
-
+const MODERN_LOGIN_BG_IMAGE = `url("${loginBgImage}")`;
 const TREATMENT_PRESETS = [
 	"Έλεγχος / Διάγνωση",
 	"Καθαρισμός & Στίλβωση",
