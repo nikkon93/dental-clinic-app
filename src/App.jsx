@@ -58,19 +58,6 @@ const TREATMENT_PRESETS = [
 	"Λεύκανση"
 ];
 
-const QUICK_APPOINTMENT_REASONS = [
-	"Έλεγχος / Διάγνωση",
-	"Καθαρισμός",
-	"Πόνος / Έκτακτο",
-	"Σφράγισμα",
-	"Απονεύρωση",
-	"Εξαγωγή",
-	"Προσθετική / Πρόβα",
-	"Επανεξέταση"
-];
-
-const DURATION_OPTIONS = [15, 30, 45, 60, 75, 90];
-
 const XRAY_TYPES = [
 	"Πανοραμική",
 	"Οπισθοφατνιακή",
@@ -98,40 +85,6 @@ const GREEK_WEEKDAYS = [
 
 const IMPORT_BATCH_SIZE = 100;
 const ROLE_STORAGE_KEY = "dentalClinicActiveRole";
-
-class AppErrorBoundary extends React.Component {
-	constructor(props) {
-		super(props);
-		this.state = { error: null };
-	}
-
-	static getDerivedStateFromError(error) {
-		return { error };
-	}
-
-	render() {
-		if (this.state.error) {
-			return (
-				<main style={{ maxWidth: "680px", margin: "48px auto", padding: "20px", fontFamily: "sans-serif" }}>
-					<div style={{ padding: "18px", borderRadius: "10px", backgroundColor: "#fef2f2", border: "1px solid #fecaca", color: "#991b1b" }}>
-						<h2 style={{ margin: "0 0 8px 0", fontSize: "18px" }}>Παρουσιάστηκε σφάλμα εφαρμογής</h2>
-						<pre style={{ whiteSpace: "pre-wrap", fontSize: "12px", backgroundColor: "#fff", padding: "10px", borderRadius: "6px", border: "1px solid #fee2e2", color: "#1f2937" }}>
-							{String(this.state.error?.message || this.state.error)}
-						</pre>
-						<button
-							type="button"
-							onClick={() => this.setState({ error: null })}
-							style={{ marginTop: "10px", padding: "8px 14px", borderRadius: "6px", border: "none", backgroundColor: "#0284c7", color: "#fff", fontWeight: "600", cursor: "pointer" }}
-						>
-							Δοκιμή ξανά
-						</button>
-					</div>
-				</main>
-			);
-		}
-		return this.props.children;
-	}
-}
 
 function toUpperClean(val) {
 	return String(val || "").toLocaleUpperCase("el-GR");
@@ -183,12 +136,6 @@ function normalizeTimeToHHMM(rawTime) {
 	const hours = Math.min(23, Math.max(0, Number(match[1])));
 	const minutes = Math.min(59, Math.max(0, Number(match[2])));
 	return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
-}
-
-function normalizeDuration(rawDuration) {
-	const num = Number(rawDuration);
-	if (!Number.isFinite(num) || num <= 0) return 30;
-	return Math.min(240, Math.max(10, Math.round(num)));
 }
 
 function formatDateGreek(dateStr) {
@@ -263,33 +210,18 @@ function formatMinutesToHHMM(totalMinutes) {
 	return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
 }
 
-function rangesOverlap(startA, durationA, startB, durationB) {
-	const endA = startA + normalizeDuration(durationA);
-	const endB = startB + normalizeDuration(durationB);
-	return startA < endB && endA > startB;
-}
-
-function buildDailyTimeSlots(dayAppointments, requestedDuration = 30) {
+function buildDailyTimeSlots(dayAppointments) {
 	const startTotal = CLINIC_HOURS.startHour * 60 + CLINIC_HOURS.startMinute;
 	const endTotal = CLINIC_HOURS.endHour * 60 + CLINIC_HOURS.endMinute;
 	const step = CLINIC_HOURS.stepMinutes;
 
-	const bookedIntervals = dayAppointments
-		.map((a) => {
-			const start = parseMinutesFromDateTime(a.date);
-			if (start === null) return null;
-			return {
-				start,
-				duration: normalizeDuration(a.durationMinutes)
-			};
-		})
-		.filter(Boolean);
+	const bookedMinutes = dayAppointments
+		.map((a) => parseMinutesFromDateTime(a.date))
+		.filter((val) => val !== null);
 
 	const slots = [];
 	for (let mins = startTotal; mins <= endTotal; mins += step) {
-		const isBusy = bookedIntervals.some((b) =>
-			rangesOverlap(mins, requestedDuration, b.start, b.duration)
-		);
+		const isBusy = bookedMinutes.some((bookedMin) => Math.abs(bookedMin - mins) < step);
 		slots.push({
 			minutes: mins,
 			label: formatMinutesToHHMM(mins),
@@ -470,7 +402,8 @@ function getAuthErrorMessage(error) {
 	return "Αποτυχία σύνδεσης. Ελέγξτε τα στοιχεία σας.";
 }
 
-function ClinicAppContent() {
+export default function App() {
+	// Κατάσταση αυθεντικοποίησης
 	const [user, setUser] = useState(null);
 	const [authLoading, setAuthLoading] = useState(true);
 	const [loginEmail, setLoginEmail] = useState("");
@@ -478,6 +411,7 @@ function ClinicAppContent() {
 	const [loginError, setLoginError] = useState("");
 	const [submittingLogin, setSubmittingLogin] = useState(false);
 
+	// Ρόλος προβολής ανά συσκευή ("reception" | "doctor")
 	const [role, setRole] = useState(() => {
 		try {
 			const saved = window.localStorage.getItem(ROLE_STORAGE_KEY);
@@ -493,17 +427,6 @@ function ClinicAppContent() {
 	const [onlyWithBalance, setOnlyWithBalance] = useState(false);
 	const [agendaTab, setAgendaTab] = useState("today");
 	const [weekAnchor, setWeekAnchor] = useState("today");
-
-	// Συντομευμένη φόρμα γρήγορου ραντεβού (χωρίς άνοιγμα καρτέλας & χωρίς οικονομικά ακόμα)
-	const [quickPatientId, setQuickPatientId] = useState("");
-	const [quickPatientQuery, setQuickPatientQuery] = useState("");
-	const [quickDateInput, setQuickDateInput] = useState(() =>
-		isoDateToDdMmYyyy(getLocalTodayString())
-	);
-	const [quickTimeInput, setQuickTimeInput] = useState("09:00");
-	const [quickDuration, setQuickDuration] = useState(30);
-	const [quickReason, setQuickReason] = useState("Έλεγχος / Διάγνωση");
-	const [quickStatusMessage, setQuickStatusMessage] = useState("");
 
 	// Εισαγωγή CSV σε παρτίδες
 	const [stagedCsvPatients, setStagedCsvPatients] = useState([]);
@@ -538,7 +461,7 @@ function ClinicAppContent() {
 		doctorNotes: ""
 	});
 
-	// Κατάσταση νέου ραντεβού / θεραπείας / χρέωσης
+	// Κατάσταση νέου ραντεβού / θεραπείας / χρέωσης (εσωτερικά YYYY-MM-DDTHH:mm, ορατά dd-mm-yyyy & 24ωρη HH:mm)
 	const [visitDate, setVisitDate] = useState(() => getLocalNowInputValue());
 	const [visitDateInput, setVisitDateInput] = useState(() =>
 		isoDateToDdMmYyyy(getLocalNowInputValue().slice(0, 10))
@@ -546,7 +469,6 @@ function ClinicAppContent() {
 	const [visitTimeInput, setVisitTimeInput] = useState(() =>
 		getLocalNowInputValue().slice(11, 16)
 	);
-	const [visitDuration, setVisitDuration] = useState(30);
 	const [treatment, setTreatment] = useState("");
 	const [tooth, setTooth] = useState("");
 	const [status, setStatus] = useState("Προγραμματισμένο");
@@ -560,7 +482,6 @@ function ClinicAppContent() {
 		date: "",
 		dateInput: "",
 		timeInput: "",
-		durationMinutes: 30,
 		treatment: "",
 		tooth: "",
 		status: "Προγραμματισμένο",
@@ -593,7 +514,6 @@ function ClinicAppContent() {
 			if (!currentUser) {
 				setPatients([]);
 				setSelectedId(null);
-				setQuickPatientId("");
 				setIsEditing(false);
 				setEditingVisitId(null);
 				setEditingXrayId(null);
@@ -623,12 +543,6 @@ function ClinicAppContent() {
 			setVisitTimeInput(normalizeTimeToHHMM(parts[1].slice(0, 5)));
 		}
 	}, [visitDate]);
-
-	useEffect(() => {
-		if (selectedId && !quickPatientId) {
-			setQuickPatientId(selectedId);
-		}
-	}, [selectedId, quickPatientId]);
 
 	useEffect(() => {
 		if (!user) {
@@ -751,7 +665,6 @@ function ClinicAppContent() {
 
 	const isDoctorView = role === "doctor";
 	const todayStr = getLocalTodayString();
-	const selectedPatient = patients.find((p) => p.id === selectedId) || null;
 
 	const allAppointments = patients.flatMap((patient) => {
 		const visitsList = Array.isArray(patient.visits) ? patient.visits : [];
@@ -759,7 +672,6 @@ function ClinicAppContent() {
 			.filter((v) => v.status !== "Ακυρώθηκε" && v.date)
 			.map((v) => ({
 				...v,
-				durationMinutes: normalizeDuration(v.durationMinutes),
 				patientId: patient.id,
 				patientName: patient.fullName || "ΧΩΡΙΣ ΟΝΟΜΑ",
 				patientPhone: patient.mobilePhone || patient.homePhone || patient.phone || "",
@@ -784,36 +696,6 @@ function ClinicAppContent() {
 					(a.date || "").localeCompare(b.date || "")
 			  );
 
-	const quickQueryLower = quickPatientQuery.trim().toLowerCase();
-	const quickCandidatePatients = quickQueryLower
-		? patients
-				.filter((p) => {
-					const qRaw = quickPatientQuery.trim();
-					return (
-						(p.fullName || "").toLowerCase().includes(quickQueryLower) ||
-						(p.mobilePhone || "").includes(qRaw) ||
-						(p.homePhone || "").includes(qRaw) ||
-						(p.phone || "").includes(qRaw)
-					);
-				})
-				.slice(0, 8)
-		: [];
-
-	const quickSelectedPatient =
-		patients.find((p) => p.id === quickPatientId) || selectedPatient || null;
-
-	const quickIsoDate = ddMmYyyyToIsoDate(quickDateInput) || todayStr;
-	const quickStartMinutes = parseMinutesFromDateTime(`${quickIsoDate}T${normalizeTimeToHHMM(quickTimeInput)}`);
-	const quickDayAppointments = allAppointments
-		.filter((a) => a.datePart === quickIsoDate)
-		.sort((a, b) => (a.date || "").localeCompare(b.date || ""));
-	const quickOverlapWarning =
-		quickStartMinutes !== null &&
-		quickDayAppointments.some((a) => {
-			const bookedStart = parseMinutesFromDateTime(a.date);
-			return bookedStart !== null && rangesOverlap(quickStartMinutes, quickDuration, bookedStart, a.durationMinutes);
-		});
-
 	const selectedVisitDatePart = String(visitDate || "").slice(0, 10) || todayStr;
 	const selectedVisitMinutes = parseMinutesFromDateTime(visitDate);
 
@@ -821,14 +703,14 @@ function ClinicAppContent() {
 		.filter((a) => a.datePart === selectedVisitDatePart)
 		.sort((a, b) => (a.date || "").localeCompare(b.date || ""));
 
-	const selectedDaySlots = buildDailyTimeSlots(selectedDayAppointments, visitDuration);
+	const selectedDaySlots = buildDailyTimeSlots(selectedDayAppointments);
 	const selectedDayFreeSlots = selectedDaySlots.filter((s) => !s.isBusy);
 
 	const hasTimeOverlapWarning =
 		selectedVisitMinutes !== null &&
 		selectedDayAppointments.some((a) => {
 			const bookedMin = parseMinutesFromDateTime(a.date);
-			return bookedMin !== null && rangesOverlap(selectedVisitMinutes, visitDuration, bookedMin, a.durationMinutes);
+			return bookedMin !== null && Math.abs(bookedMin - selectedVisitMinutes) < CLINIC_HOURS.stepMinutes;
 		});
 
 	const weekStartIso = weekAnchor === "selected" ? selectedVisitDatePart : todayStr;
@@ -837,7 +719,7 @@ function ClinicAppContent() {
 		const dayAppts = allAppointments
 			.filter((a) => a.datePart === iso)
 			.sort((a, b) => (a.date || "").localeCompare(b.date || ""));
-		const slots = buildDailyTimeSlots(dayAppts, visitDuration);
+		const slots = buildDailyTimeSlots(dayAppts);
 		const freeCount = slots.filter((s) => !s.isBusy).length;
 		return {
 			iso,
@@ -857,58 +739,6 @@ function ClinicAppContent() {
 		setVisitDate(`${isoDate}T${timePart}`);
 	}
 
-	async function handleQuickBookAppointment(e) {
-		e.preventDefault();
-		setQuickStatusMessage("");
-
-		const targetId = quickPatientId || selectedId;
-		const targetPatient = patients.find((p) => p.id === targetId);
-		if (!targetPatient) {
-			setQuickStatusMessage("Επιλέξτε πρώτα ασθενή από την αναζήτηση.");
-			return;
-		}
-
-		const reasonText = quickReason.trim();
-		if (!reasonText) {
-			setQuickStatusMessage("Συμπληρώστε λόγο επίσκεψης.");
-			return;
-		}
-
-		const parsedIso = ddMmYyyyToIsoDate(quickDateInput);
-		if (!parsedIso) {
-			setQuickStatusMessage("Δώστε έγκυρη ημερομηνία σε μορφή dd-mm-yyyy.");
-			return;
-		}
-
-		const cleanTime = normalizeTimeToHHMM(quickTimeInput);
-		const cleanDuration = normalizeDuration(quickDuration);
-		const finalDateTime = `${parsedIso}T${cleanTime}`;
-
-		const newAppointmentVisit = {
-			id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-			date: finalDateTime,
-			durationMinutes: cleanDuration,
-			treatment: reasonText,
-			tooth: "",
-			status: "Προγραμματισμένο",
-			cost: 0,
-			paid: 0,
-			notes: "",
-			createdAt: Date.now()
-		};
-
-		const existingVisits = Array.isArray(targetPatient.visits) ? targetPatient.visits : [];
-		await updateDoc(doc(db, "patients", targetPatient.id), {
-			visits: [newAppointmentVisit, ...existingVisits],
-			updatedAt: Date.now()
-		});
-
-		setQuickTimeInput(cleanTime);
-		setQuickStatusMessage(
-			`Καταχωρήθηκε ραντεβού για ${toUpperClean(targetPatient.fullName)} στις ${isoDateToDdMmYyyy(parsedIso)} ${cleanTime} (${cleanDuration}'). Τα οικονομικά συμπληρώνονται αργότερα.`
-		);
-	}
-
 	const debtors = patients
 		.map((p) => ({ ...p, balance: getPatientBalance(p) }))
 		.filter((p) => p.balance > 0)
@@ -916,6 +746,7 @@ function ClinicAppContent() {
 
 	const totalClinicReceivables = debtors.reduce((sum, p) => sum + p.balance, 0);
 
+	const selectedPatient = patients.find((p) => p.id === selectedId) || null;
 	const patientVisits = Array.isArray(selectedPatient?.visits)
 		? [...selectedPatient.visits].sort((a, b) => (b.date || "").localeCompare(a.date || ""))
 		: [];
@@ -1016,7 +847,6 @@ function ClinicAppContent() {
 		setDoctorNotes("");
 
 		setSelectedId(docRef.id);
-		setQuickPatientId(docRef.id);
 		setIsEditing(false);
 		setEditingVisitId(null);
 		setEditingXrayId(null);
@@ -1024,7 +854,6 @@ function ClinicAppContent() {
 
 	function handleSelectPatient(patient) {
 		setSelectedId(patient.id);
-		setQuickPatientId(patient.id);
 		setIsEditing(false);
 		setEditingVisitId(null);
 		setEditingXrayId(null);
@@ -1098,7 +927,6 @@ function ClinicAppContent() {
 		const parsedIso = ddMmYyyyToIsoDate(visitDateInput) || selectedVisitDatePart;
 		const cleanTime = normalizeTimeToHHMM(visitTimeInput);
 		const finalVisitDate = `${parsedIso}T${cleanTime}`;
-		const cleanDuration = normalizeDuration(visitDuration);
 
 		const numericCost = Math.max(0, Number(cost) || 0);
 		const numericPaid = Math.max(0, Number(paid) || 0);
@@ -1106,7 +934,6 @@ function ClinicAppContent() {
 		const newVisit = {
 			id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
 			date: finalVisitDate,
-			durationMinutes: cleanDuration,
 			treatment: treatment.trim(),
 			tooth: tooth.trim(),
 			status,
@@ -1146,7 +973,6 @@ function ClinicAppContent() {
 			date: `${isoPart}T${hhmmPart}`,
 			dateInput: isoDateToDdMmYyyy(isoPart),
 			timeInput: hhmmPart,
-			durationMinutes: normalizeDuration(visit.durationMinutes),
 			treatment: visit.treatment || "",
 			tooth: visit.tooth || "",
 			status: visit.status || "Προγραμματισμένο",
@@ -1164,7 +990,6 @@ function ClinicAppContent() {
 		const parsedIso = ddMmYyyyToIsoDate(visitEditForm.dateInput) || fallbackIso;
 		const cleanTime = normalizeTimeToHHMM(visitEditForm.timeInput);
 		const finalDate = `${parsedIso}T${cleanTime}`;
-		const cleanDuration = normalizeDuration(visitEditForm.durationMinutes);
 
 		const existingVisits = Array.isArray(selectedPatient.visits) ? selectedPatient.visits : [];
 		const updatedVisits = existingVisits.map((v) =>
@@ -1172,7 +997,6 @@ function ClinicAppContent() {
 				? {
 						...v,
 						date: finalDate,
-						durationMinutes: cleanDuration,
 						treatment: visitEditForm.treatment.trim(),
 						tooth: visitEditForm.tooth.trim(),
 						status: visitEditForm.status,
@@ -1335,9 +1159,6 @@ function ClinicAppContent() {
 			setEditingVisitId(null);
 			setEditingXrayId(null);
 		}
-		if (quickPatientId === id) {
-			setQuickPatientId("");
-		}
 	}
 
 	const trimmedSearch = search.trim().toLowerCase();
@@ -1452,187 +1273,8 @@ function ClinicAppContent() {
 			</header>
 
 			{!isDoctorView && (
-				<section style={{ display: "grid", gap: "16px", marginBottom: "24px", padding: "16px", backgroundColor: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: "10px" }}>
-					{/* Συντομευμένη φόρμα γρήγορου κλεισίματος ραντεβού (χωρίς άνοιγμα καρτέλας & χωρίς οικονομικά ακόμα) */}
-					<form
-						onSubmit={handleQuickBookAppointment}
-						style={{
-							display: "grid",
-							gap: "10px",
-							padding: "12px 14px",
-							backgroundColor: "#fff",
-							border: "1px solid #bae6fd",
-							borderRadius: "8px"
-						}}
-					>
-						<div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "6px" }}>
-							<strong style={{ fontSize: "14px", color: "#0369a1", display: "inline-flex", alignItems: "center", gap: "6px" }}>
-								<PlusCircle size={16} />
-								Γρήγορο Κλείσιμο Ραντεβού
-							</strong>
-							<span style={{ fontSize: "11px", color: "#64748b" }}>
-								Χωρίς άνοιγμα καρτέλας · Τα οικονομικά συμπληρώνονται αργότερα
-							</span>
-						</div>
-
-						<div style={{ display: "grid", gridTemplateColumns: "minmax(210px, 1.4fr) repeat(4, minmax(115px, 0.8fr)) auto", gap: "8px", alignItems: "end" }}>
-							<label style={labelStyle}>
-								Ασθενής *
-								<div style={{ position: "relative" }}>
-									<input
-										type="text"
-										placeholder={quickSelectedPatient ? toUpperClean(quickSelectedPatient.fullName) : "Αναζήτηση ασθενή..."}
-										value={quickPatientQuery}
-										onChange={(e) => setQuickPatientQuery(toUpperClean(e.target.value))}
-										style={inputStyle}
-									/>
-									{quickCandidatePatients.length > 0 && (
-										<div
-											style={{
-												position: "absolute",
-												top: "100%",
-												left: 0,
-												right: 0,
-												zIndex: 20,
-												backgroundColor: "#fff",
-												border: "1px solid #94a3b8",
-												borderRadius: "6px",
-												boxShadow: "0 8px 20px rgba(15,23,42,0.12)",
-												marginTop: "2px",
-												maxHeight: "180px",
-												overflowY: "auto"
-											}}
-										>
-											{quickCandidatePatients.map((cand) => (
-												<button
-													key={cand.id}
-													type="button"
-													onClick={() => {
-														setQuickPatientId(cand.id);
-														setQuickPatientQuery(toUpperClean(cand.fullName));
-													}}
-													style={{
-														display: "flex",
-														justifyContent: "space-between",
-														width: "100%",
-														padding: "7px 10px",
-														border: "none",
-														borderBottom: "1px solid #f1f5f9",
-														backgroundColor: cand.id === quickPatientId ? "#f0f9ff" : "#fff",
-														cursor: "pointer",
-														textAlign: "left",
-														fontSize: "12px"
-													}}
-												>
-													<strong>{toUpperClean(cand.fullName)}</strong>
-													<span style={{ color: "#64748b" }}>
-														{cand.mobilePhone || cand.homePhone || cand.phone || ""}
-													</span>
-												</button>
-											))}
-										</div>
-									)}
-								</div>
-							</label>
-
-							<label style={labelStyle}>
-								Ημέρα (dd-mm-yyyy) *
-								<input
-									type="text"
-									inputMode="numeric"
-									placeholder="dd-mm-yyyy"
-									value={quickDateInput}
-									onChange={(e) => setQuickDateInput(e.target.value)}
-									onBlur={() => {
-										const parsed = ddMmYyyyToIsoDate(quickDateInput);
-										if (parsed) setQuickDateInput(isoDateToDdMmYyyy(parsed));
-									}}
-									required
-									style={inputStyle}
-								/>
-							</label>
-
-							<label style={labelStyle}>
-								Ώρα (24ωρη) *
-								<input
-									type="text"
-									inputMode="numeric"
-									placeholder="HH:mm"
-									value={quickTimeInput}
-									onChange={(e) => setQuickTimeInput(e.target.value)}
-									onBlur={() => setQuickTimeInput(normalizeTimeToHHMM(quickTimeInput))}
-									required
-									style={inputStyle}
-								/>
-							</label>
-
-							<label style={labelStyle}>
-								Διάρκεια
-								<select
-									value={quickDuration}
-									onChange={(e) => setQuickDuration(normalizeDuration(e.target.value))}
-									style={inputStyle}
-								>
-									{DURATION_OPTIONS.map((mins) => (
-										<option key={mins} value={mins}>
-											{mins} λεπτά
-										</option>
-									))}
-								</select>
-							</label>
-
-							<label style={labelStyle}>
-								Λόγος επίσκεψης *
-								<input
-									type="text"
-									list="quick-reasons-list"
-									placeholder="π.χ. Έλεγχος"
-									value={quickReason}
-									onChange={(e) => setQuickReason(e.target.value)}
-									required
-									style={inputStyle}
-								/>
-								<datalist id="quick-reasons-list">
-									{QUICK_APPOINTMENT_REASONS.map((r) => (
-										<option key={r} value={r} />
-									))}
-								</datalist>
-							</label>
-
-							<button type="submit" style={{ ...primaryButtonStyle, padding: "9px 12px", whiteSpace: "nowrap" }}>
-								Κλείσιμο
-							</button>
-						</div>
-
-						<div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px", fontSize: "12px", color: "#475569" }}>
-							<div>
-								Επιλεγμένος ασθενής:{" "}
-								<strong>
-									{quickSelectedPatient
-										? `${toUpperClean(quickSelectedPatient.fullName)}${
-												quickSelectedPatient.mobilePhone || quickSelectedPatient.homePhone || quickSelectedPatient.phone
-													? ` (${quickSelectedPatient.mobilePhone || quickSelectedPatient.homePhone || quickSelectedPatient.phone})`
-													: ""
-										  }`
-										: "Κανείς"}
-								</strong>
-							</div>
-							{quickOverlapWarning && (
-								<span style={{ color: "#b45309", fontWeight: "600", display: "inline-flex", alignItems: "center", gap: "4px" }}>
-									<AlertTriangle size={13} />
-									Επικάλυψη με υπάρχον ραντεβού στις {isoDateToDdMmYyyy(quickIsoDate)} ({quickDuration}')
-								</span>
-							)}
-						</div>
-
-						{quickStatusMessage && (
-							<div style={{ fontSize: "12px", padding: "7px 10px", borderRadius: "6px", backgroundColor: "#f0f9ff", border: "1px solid #bae6fd", color: "#0c4a6e" }}>
-								{quickStatusMessage}
-							</div>
-						)}
-					</form>
-
-					<div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px" }}>
+				<section style={{ marginBottom: "24px", padding: "16px", backgroundColor: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: "10px" }}>
+					<div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px", marginBottom: "12px" }}>
 						<h2 style={{ margin: 0, fontSize: "16px", color: "#0f172a", display: "flex", alignItems: "center", gap: "7px" }}>
 							<CalendarClock size={18} color="#0284c7" />
 							Πρόγραμμα Ραντεβού Ιατρείου ({formatDateGreek(todayStr)})
@@ -1708,7 +1350,7 @@ function ClinicAppContent() {
 									>
 										<div style={{ display: "grid", gap: "2px" }}>
 											<div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
-												<strong style={{ fontSize: "14px", color: "#0f172a" }}>{toUpperClean(appt.patientName)}</strong>
+												<strong style={{ fontSize: "14px", color: "#0f172a" }}>{appt.patientName}</strong>
 												<span
 													style={{
 														fontSize: "11px",
@@ -1727,7 +1369,7 @@ function ClinicAppContent() {
 												{appt.tooth ? ` · Δόντι ${appt.tooth}` : ""}
 											</div>
 											<div style={{ fontSize: "12px", color: "#64748b" }}>
-												{formattedDateTime} · {normalizeDuration(appt.durationMinutes)}'
+												{formattedDateTime}
 												{appt.patientPhone ? ` · ${appt.patientPhone}` : ""}
 											</div>
 										</div>
@@ -2085,7 +1727,7 @@ function ClinicAppContent() {
 							<p style={{ margin: 0 }}>
 								{isDoctorView
 									? "Επιλέξτε έναν ασθενή από την αναζήτηση αριστερά για το ιατρικό ιστορικό, τις παρατηρήσεις ιατρού, τις πράξεις και τις ακτινογραφίες του."
-									: "Επιλέξτε έναν ασθενή από την αναζήτηση αριστερά, από τα Υπόλοιπα Πελατών ή κλείστε ραντεβού από το Γρήγορο Κλείσιμο Ραντεβού."}
+									: "Επιλέξτε έναν ασθενή από την αναζήτηση αριστερά ή από τα Υπόλοιπα Πελατών για ραντεβού, χρεώσεις και πληρωμές."}
 							</p>
 						</div>
 					) : isEditing ? (
@@ -2372,21 +2014,6 @@ function ClinicAppContent() {
 											</div>
 
 											<label style={labelStyle}>
-												Διάρκεια
-												<select
-													value={visitDuration}
-													onChange={(e) => setVisitDuration(normalizeDuration(e.target.value))}
-													style={inputStyle}
-												>
-													{DURATION_OPTIONS.map((mins) => (
-														<option key={mins} value={mins}>
-															{mins} λεπτά
-														</option>
-													))}
-												</select>
-											</label>
-
-											<label style={labelStyle}>
 												Θεραπεία / Πράξη *
 												<input
 													type="text"
@@ -2493,7 +2120,7 @@ function ClinicAppContent() {
 										<div style={{ padding: "10px 12px", backgroundColor: "#fff", border: "1px solid #e2e8f0", borderRadius: "8px", display: "grid", gap: "8px" }}>
 											<div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "6px" }}>
 												<span style={{ fontSize: "12px", fontWeight: "700", color: "#0f172a" }}>
-													Κενά & κλεισμένα στις {formatDateGreek(selectedVisitDatePart)} ({selectedDayFreeSlots.length} ελεύθερα για {visitDuration}')
+													Κενά & κλεισμένα στις {formatDateGreek(selectedVisitDatePart)} ({selectedDayFreeSlots.length} ελεύθερα)
 												</span>
 												<span style={{ fontSize: "11px", color: "#64748b" }}>
 													Ωράριο {formatMinutesToHHMM(CLINIC_HOURS.startHour * 60 + CLINIC_HOURS.startMinute)}–{formatMinutesToHHMM(CLINIC_HOURS.endHour * 60 + CLINIC_HOURS.endMinute)} (ανά {CLINIC_HOURS.stepMinutes}')
@@ -2515,7 +2142,7 @@ function ClinicAppContent() {
 																fontWeight: "600"
 															}}
 														>
-															{formatDateTimeGreek(appt.date).split(" ")[1] || ""} ({normalizeDuration(appt.durationMinutes)}') · {toUpperClean(appt.patientName)} ({appt.treatment})
+															{formatDateTimeGreek(appt.date).split(" ")[1] || ""} · {toUpperClean(appt.patientName)} ({appt.treatment})
 														</span>
 													))}
 												</div>
@@ -2565,7 +2192,7 @@ function ClinicAppContent() {
 											{hasTimeOverlapWarning && (
 												<div style={{ padding: "7px 10px", borderRadius: "6px", backgroundColor: "#fffbeb", border: "1px solid #fde68a", color: "#92400e", fontSize: "12px", display: "flex", alignItems: "center", gap: "6px" }}>
 													<AlertTriangle size={14} />
-													Υπάρχει ήδη καταχωρημένο ραντεβού κοντά σε αυτή την ώρα ({formatDateTimeGreek(visitDate)}, {visitDuration}').
+													Υπάρχει ήδη καταχωρημένο ραντεβού κοντά σε αυτή την ώρα ({formatDateTimeGreek(visitDate)}).
 												</div>
 											)}
 										</div>
@@ -2640,7 +2267,6 @@ function ClinicAppContent() {
 											const vCost = Number(visit.cost) || 0;
 											const vPaid = Number(visit.paid) || 0;
 											const vDue = vCost - vPaid;
-											const vDuration = normalizeDuration(visit.durationMinutes);
 											const formattedDateTime = formatDateTimeGreek(visit.date);
 											const isEditingThisVisit = !isDoctorView && editingVisitId === visit.id;
 
@@ -2709,27 +2335,6 @@ function ClinicAppContent() {
 																	/>
 																</label>
 															</div>
-
-															<label style={labelStyle}>
-																Διάρκεια
-																<select
-																	value={visitEditForm.durationMinutes}
-																	onChange={(e) =>
-																		setVisitEditForm({
-																			...visitEditForm,
-																			durationMinutes: normalizeDuration(e.target.value)
-																		})
-																	}
-																	style={inputStyle}
-																>
-																	{DURATION_OPTIONS.map((mins) => (
-																		<option key={mins} value={mins}>
-																			{mins} λεπτά
-																		</option>
-																	))}
-																</select>
-															</label>
-
 															<label style={labelStyle}>
 																Θεραπεία / Πράξη *
 																<input
@@ -2840,7 +2445,7 @@ function ClinicAppContent() {
 
 														<div style={{ display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap", fontSize: "13px", color: "#475569" }}>
 															<span style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
-																<Clock size={13} /> {formattedDateTime} · {vDuration}'
+																<Clock size={13} /> {formattedDateTime}
 															</span>
 															{!isDoctorView && (
 																<span style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
@@ -3141,14 +2746,6 @@ function ClinicAppContent() {
 				</section>
 			</div>
 		</main>
-	);
-}
-
-export default function App() {
-	return (
-		<AppErrorBoundary>
-			<ClinicAppContent />
-		</AppErrorBoundary>
 	);
 }
 
