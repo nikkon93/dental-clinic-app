@@ -440,6 +440,11 @@ function getAuthErrorMessage(error) {
 }
 
 export default function App() {
+	// Ανίχνευση μεγέθους οθόνης για βελτιστοποίηση σε κινητό
+	const [isMobile, setIsMobile] = useState(() =>
+		typeof window !== "undefined" ? window.innerWidth < 768 : false
+	);
+
 	// Κατάσταση αυθεντικοποίησης
 	const [user, setUser] = useState(null);
 	const [authLoading, setAuthLoading] = useState(true);
@@ -554,6 +559,15 @@ export default function App() {
 	});
 
 	useEffect(() => {
+		function handleResize() {
+			setIsMobile(window.innerWidth < 768);
+		}
+		handleResize();
+		window.addEventListener("resize", handleResize);
+		return () => window.removeEventListener("resize", handleResize);
+	}, []);
+
+	useEffect(() => {
 		const unsubscribeAuth = onAuthStateChanged(auth, (currentUser) => {
 			setUser(currentUser);
 			setAuthLoading(false);
@@ -649,13 +663,13 @@ export default function App() {
 
 	if (!user) {
 		return (
-			<main style={{ maxWidth: "420px", margin: "70px auto", padding: "0 16px", fontFamily: "sans-serif", color: "#1f2937" }}>
+			<main style={{ maxWidth: "420px", margin: isMobile ? "32px auto" : "70px auto", padding: "0 14px", fontFamily: "sans-serif", color: "#1f2937" }}>
 				<form
 					onSubmit={handleLogin}
 					style={{
 						display: "grid",
 						gap: "12px",
-						padding: "24px",
+						padding: isMobile ? "18px" : "24px",
 						backgroundColor: "#fff",
 						border: "1px solid #e2e8f0",
 						borderRadius: "12px",
@@ -1256,16 +1270,37 @@ export default function App() {
 	const filteredPatients = matchingPatients.slice(0, 25);
 
 	return (
-		<main style={{ maxWidth: "1180px", margin: "28px auto", padding: "0 16px", fontFamily: "sans-serif", color: "#1f2937" }}>
+		<main
+			style={{
+				maxWidth: "1180px",
+				margin: isMobile ? "14px auto 28px" : "28px auto",
+				padding: isMobile ? "0 10px" : "0 16px",
+				fontFamily: "sans-serif",
+				color: "#1f2937",
+				overflowX: "clip"
+			}}
+		>
 			{/* Επικεφαλίδα, Διακόπτης Γραμματεία / Ιατρός & Αποσύνδεση */}
-			<header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px", marginBottom: "20px", borderBottom: "1px solid #e5e7eb", paddingBottom: "16px" }}>
+			<header
+				style={{
+					display: "flex",
+					flexDirection: isMobile ? "column" : "row",
+					justifyContent: "space-between",
+					alignItems: isMobile ? "stretch" : "center",
+					flexWrap: "wrap",
+					gap: "12px",
+					marginBottom: isMobile ? "14px" : "20px",
+					borderBottom: "1px solid #e5e7eb",
+					paddingBottom: isMobile ? "12px" : "16px"
+				}}
+			>
 				<div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-					<Stethoscope size={28} color="#0284c7" />
+					<Stethoscope size={isMobile ? 24 : 28} color="#0284c7" style={{ flexShrink: 0 }} />
 					<div>
-						<h1 style={{ margin: 0, fontSize: "24px" }}>
+						<h1 style={{ margin: 0, fontSize: isMobile ? "19px" : "24px" }}>
 							Οδοντιατρείο — {isDoctorView ? "Προφίλ Ιατρού" : "Γραμματεία"}
 						</h1>
-						<div style={{ fontSize: "12px", color: "#64748b", marginTop: "2px" }}>
+						<div style={{ fontSize: "12px", color: "#64748b", marginTop: "2px", wordBreak: "break-word" }}>
 							{user.email} · {isDoctorView
 								? "Κλινική καρτέλα, ιστορικό, παρατηρήσεις ιατρού, πράξεις & ακτινογραφίες"
 								: "Ραντεβού, υπόλοιπα πελατών, χρεώσεις & πληρωμές"}
@@ -1273,7 +1308,7 @@ export default function App() {
 					</div>
 				</div>
 
-				<div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+				<div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
 					<button
 						type="button"
 						onClick={() =>
@@ -1283,6 +1318,8 @@ export default function App() {
 						}
 						style={{
 							...secondaryButtonStyle,
+							flex: isMobile ? "1 1 auto" : "0 0 auto",
+							justifyContent: "center",
 							backgroundColor: showDayPreview ? "#0284c7" : "#f0f9ff",
 							color: showDayPreview ? "#fff" : "#0369a1",
 							borderColor: "#7dd3fc"
@@ -1297,6 +1334,7 @@ export default function App() {
 						aria-label="Επιλογή προφίλ χρήστη"
 						style={{
 							display: "inline-flex",
+							flex: isMobile ? "1 1 100%" : "0 0 auto",
 							padding: "4px",
 							borderRadius: "10px",
 							backgroundColor: "#f1f5f9",
@@ -1308,8 +1346,10 @@ export default function App() {
 							type="button"
 							onClick={() => setRole("reception")}
 							style={{
+								flex: isMobile ? 1 : "0 0 auto",
 								display: "inline-flex",
 								alignItems: "center",
+								justifyContent: "center",
 								gap: "6px",
 								padding: "7px 13px",
 								borderRadius: "7px",
@@ -1328,8 +1368,10 @@ export default function App() {
 							type="button"
 							onClick={() => setRole("doctor")}
 							style={{
+								flex: isMobile ? 1 : "0 0 auto",
 								display: "inline-flex",
 								alignItems: "center",
+								justifyContent: "center",
 								gap: "6px",
 								padding: "7px 13px",
 								borderRadius: "7px",
@@ -1346,21 +1388,42 @@ export default function App() {
 						</button>
 					</div>
 
-					<div style={{ display: "flex", alignItems: "center", gap: "10px", padding: "8px 14px", borderRadius: "10px", backgroundColor: totalClinicReceivables > 0 ? "#fffbeb" : "#f8fafc", border: totalClinicReceivables > 0 ? "1px solid #fde68a" : "1px solid #e2e8f0" }}>
-						<Wallet size={18} color={totalClinicReceivables > 0 ? "#b45309" : "#64748b"} />
-						<div style={{ fontSize: "13px" }}>
+					<div
+						style={{
+							display: "flex",
+							alignItems: "center",
+							justifyContent: isMobile ? "space-between" : "flex-start",
+							flex: isMobile ? "1 1 100%" : "0 0 auto",
+							gap: "10px",
+							padding: "8px 12px",
+							borderRadius: "10px",
+							backgroundColor: totalClinicReceivables > 0 ? "#fffbeb" : "#f8fafc",
+							border: totalClinicReceivables > 0 ? "1px solid #fde68a" : "1px solid #e2e8f0"
+						}}
+					>
+						<div style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "13px" }}>
+							<Wallet size={18} color={totalClinicReceivables > 0 ? "#b45309" : "#64748b"} />
 							<span style={{ color: "#64748b" }}>Σύνολο οφειλών: </span>
 							<strong style={{ fontSize: "15px", color: totalClinicReceivables > 0 ? "#b45309" : "#0f172a" }}>
 								{totalClinicReceivables.toFixed(2)} €
 							</strong>
-							<span style={{ color: "#64748b", marginLeft: "6px" }}>({debtors.length})</span>
+							<span style={{ color: "#64748b" }}>({debtors.length})</span>
 						</div>
+
+						{isMobile && (
+							<button type="button" onClick={handleLogout} style={{ ...secondaryButtonStyle, padding: "6px 9px" }} title="Αποσύνδεση">
+								<LogOut size={14} />
+								Έξοδος
+							</button>
+						)}
 					</div>
 
-					<button type="button" onClick={handleLogout} style={secondaryButtonStyle} title="Αποσύνδεση">
-						<LogOut size={14} />
-						Αποσύνδεση
-					</button>
+					{!isMobile && (
+						<button type="button" onClick={handleLogout} style={secondaryButtonStyle} title="Αποσύνδεση">
+							<LogOut size={14} />
+							Αποσύνδεση
+						</button>
+					)}
 				</div>
 			</header>
 
@@ -1368,7 +1431,7 @@ export default function App() {
 			{showDayPreview && (
 				<section
 					style={{
-						marginBottom: "24px",
+						marginBottom: isMobile ? "16px" : "24px",
 						border: "1.5px solid #0284c7",
 						borderRadius: "10px",
 						backgroundColor: "#fff",
@@ -1379,11 +1442,12 @@ export default function App() {
 					<div
 						style={{
 							display: "flex",
+							flexDirection: isMobile ? "column" : "row",
 							justifyContent: "space-between",
-							alignItems: "center",
+							alignItems: isMobile ? "stretch" : "center",
 							flexWrap: "wrap",
 							gap: "10px",
-							padding: "12px 16px",
+							padding: isMobile ? "10px 12px" : "12px 16px",
 							backgroundColor: "#0f172a",
 							color: "#fff"
 						}}
@@ -1391,7 +1455,7 @@ export default function App() {
 						<div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
 							<CalendarRange size={18} color="#38bdf8" />
 							<div>
-								<div style={{ fontSize: "16px", fontWeight: "700" }}>
+								<div style={{ fontSize: isMobile ? "14px" : "16px", fontWeight: "700" }}>
 									{getWeekdayLabelGreek(previewIsoDate)} {formatDateGreek(previewIsoDate)}
 									{previewIsoDate === todayStr ? " · ΣΗΜΕΡΑ" : ""}
 								</div>
@@ -1431,7 +1495,7 @@ export default function App() {
 										setPreviewDateInput(isoDateToDdMmYyyy(previewIsoDate));
 									}
 								}}
-								style={{ ...inputStyle, width: "118px", padding: "6px 8px", fontSize: "13px", backgroundColor: "#fff", color: "#0f172a" }}
+								style={{ ...inputStyle, width: isMobile ? "104px" : "118px", padding: "6px 8px", fontSize: "13px", backgroundColor: "#fff", color: "#0f172a" }}
 							/>
 
 							<button
@@ -1462,14 +1526,14 @@ export default function App() {
 						</div>
 					</div>
 
-					<div style={{ maxHeight: "440px", overflowY: "auto" }}>
-						<table style={{ width: "100%", borderCollapse: "collapse", fontSize: "13px" }}>
+					<div style={{ maxHeight: isMobile ? "360px" : "440px", overflowY: "auto" }}>
+						<table style={{ width: "100%", borderCollapse: "collapse", fontSize: isMobile ? "12px" : "13px" }}>
 							<thead>
 								<tr style={{ backgroundColor: "#f0f9ff", borderBottom: "2px solid #bae6fd" }}>
-									<th style={{ width: "92px", padding: "9px 12px", textAlign: "left", color: "#0369a1", borderRight: "1px solid #e2e8f0" }}>
+									<th style={{ width: isMobile ? "72px" : "92px", padding: isMobile ? "8px 8px" : "9px 12px", textAlign: "left", color: "#0369a1", borderRight: "1px solid #e2e8f0" }}>
 										ΩΡΑ
 									</th>
-									<th style={{ padding: "9px 12px", textAlign: "left", color: "#0f172a" }}>
+									<th style={{ padding: isMobile ? "8px 8px" : "9px 12px", textAlign: "left", color: "#0f172a" }}>
 										{getWeekdayLabelGreek(previewIsoDate).toUpperCase()} {formatDateGreek(previewIsoDate)} — ΡΑΝΤΕΒΟΥ ΑΤΖΕΝΤΑΣ
 									</th>
 								</tr>
@@ -1487,7 +1551,7 @@ export default function App() {
 										>
 											<td
 												style={{
-													padding: "8px 12px",
+													padding: isMobile ? "7px 8px" : "8px 12px",
 													fontWeight: "700",
 													color: hasAppt ? "#92400e" : "#475569",
 													borderRight: "1px solid #e2e8f0",
@@ -1497,7 +1561,7 @@ export default function App() {
 											>
 												{row.label}
 											</td>
-											<td style={{ padding: "7px 12px", verticalAlign: "top" }}>
+											<td style={{ padding: isMobile ? "6px 8px" : "7px 12px", verticalAlign: "top" }}>
 												{!hasAppt ? (
 													<button
 														type="button"
@@ -1511,10 +1575,11 @@ export default function App() {
 															padding: "2px 4px",
 															fontSize: "12px",
 															color: "#94a3b8",
-															cursor: "pointer"
+															cursor: "pointer",
+															textAlign: "left"
 														}}
 													>
-														— Ελεύθερο (κλικ για επιλογή ώρας)
+														— Ελεύθερο (κλικ για ώρα)
 													</button>
 												) : (
 													<div style={{ display: "grid", gap: "6px" }}>
@@ -1524,16 +1589,16 @@ export default function App() {
 																style={{
 																	display: "flex",
 																	justifyContent: "space-between",
-																	alignItems: "center",
-																	flexWrap: "wrap",
-																	gap: "8px",
-																	padding: "6px 10px",
+																	alignItems: isMobile ? "flex-start" : "center",
+																	flexDirection: isMobile ? "column" : "row",
+																	gap: "6px",
+																	padding: "6px 9px",
 																	borderRadius: "6px",
 																	backgroundColor: "#fff",
 																	border: "1px solid #fcd34d"
 																}}
 															>
-																<div>
+																<div style={{ wordBreak: "break-word" }}>
 																	<strong style={{ color: "#0f172a" }}>{toUpperClean(appt.patientName)}</strong>
 																	<span style={{ color: "#334155" }}> · {appt.treatment}</span>
 																	{appt.tooth && (
@@ -1569,11 +1634,11 @@ export default function App() {
 
 								{previewExtraAppts.map((appt) => (
 									<tr key={`${appt.patientId}-${appt.id}`} style={{ borderBottom: "1px solid #e2e8f0", backgroundColor: "#fffbeb" }}>
-										<td style={{ padding: "8px 12px", fontWeight: "700", color: "#92400e", borderRight: "1px solid #e2e8f0", backgroundColor: "#fef3c7" }}>
+										<td style={{ padding: isMobile ? "7px 8px" : "8px 12px", fontWeight: "700", color: "#92400e", borderRight: "1px solid #e2e8f0", backgroundColor: "#fef3c7" }}>
 											{formatDateTimeGreek(appt.date).split(" ")[1] || "—"}
 										</td>
-										<td style={{ padding: "7px 12px" }}>
-											<div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+										<td style={{ padding: isMobile ? "6px 8px" : "7px 12px" }}>
+											<div style={{ display: "flex", justifyContent: "space-between", alignItems: isMobile ? "flex-start" : "center", flexDirection: isMobile ? "column" : "row", gap: "6px" }}>
 												<div>
 													<strong>{toUpperClean(appt.patientName)}</strong> · {appt.treatment}
 													{appt.patientPhone ? ` · ${appt.patientPhone}` : ""}
@@ -1599,14 +1664,14 @@ export default function App() {
 			)}
 
 			{!isDoctorView && (
-				<section style={{ marginBottom: "24px", padding: "16px", backgroundColor: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: "10px" }}>
-					<div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px", marginBottom: "12px" }}>
-						<h2 style={{ margin: 0, fontSize: "16px", color: "#0f172a", display: "flex", alignItems: "center", gap: "7px" }}>
+				<section style={{ marginBottom: isMobile ? "16px" : "24px", padding: isMobile ? "12px" : "16px", backgroundColor: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: "10px" }}>
+					<div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px", marginBottom: "12px" }}>
+						<h2 style={{ margin: 0, fontSize: isMobile ? "15px" : "16px", color: "#0f172a", display: "flex", alignItems: "center", gap: "7px" }}>
 							<CalendarClock size={18} color="#0284c7" />
 							Πρόγραμμα Ραντεβού Ιατρείου ({formatDateGreek(todayStr)})
 						</h2>
 
-						<div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+						<div style={{ display: "flex", gap: "6px", flexWrap: "wrap", width: isMobile ? "100%" : "auto" }}>
 							<button
 								type="button"
 								onClick={() => handleOpenDayPreview(todayStr)}
@@ -1668,7 +1733,7 @@ export default function App() {
 								: "Δεν υπάρχουν καταχωρημένα ραντεβού."}
 						</p>
 					) : (
-						<div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(270px, 1fr))", gap: "10px" }}>
+						<div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "repeat(auto-fill, minmax(270px, 1fr))", gap: "10px" }}>
 							{visibleAppointments.map((appt) => {
 								const formattedDateTime = formatDateTimeGreek(appt.date);
 								const isToday = appt.datePart === todayStr;
@@ -1687,7 +1752,7 @@ export default function App() {
 											borderRadius: "8px"
 										}}
 									>
-										<div style={{ display: "grid", gap: "2px" }}>
+										<div style={{ display: "grid", gap: "2px", minWidth: 0 }}>
 											<div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
 												<strong style={{ fontSize: "14px", color: "#0f172a" }}>{appt.patientName}</strong>
 												<span
@@ -1716,7 +1781,7 @@ export default function App() {
 										<button
 											type="button"
 											onClick={() => handleSelectPatientById(appt.patientId)}
-											style={secondaryButtonStyle}
+											style={{ ...secondaryButtonStyle, flexShrink: 0 }}
 										>
 											Καρτέλα
 										</button>
@@ -1728,9 +1793,16 @@ export default function App() {
 				</section>
 			)}
 
-			<div style={{ display: "grid", gridTemplateColumns: "minmax(300px, 370px) 1fr", gap: "24px", alignItems: "start" }}>
+			<div
+				style={{
+					display: "grid",
+					gridTemplateColumns: isMobile ? "1fr" : "minmax(300px, 370px) 1fr",
+					gap: isMobile ? "16px" : "24px",
+					alignItems: "start"
+				}}
+			>
 				{/* Αριστερή Στήλη */}
-				<section style={{ display: "grid", gap: "18px" }}>
+				<section style={{ display: "grid", gap: isMobile ? "14px" : "18px" }}>
 					<div>
 						<div style={{ display: "flex", alignItems: "center", gap: "6px", marginBottom: "8px", padding: "0 10px", border: "1px solid #cbd5e1", borderRadius: "8px", backgroundColor: "#fff" }}>
 							<Search size={18} color="#64748b" />
@@ -1785,7 +1857,7 @@ export default function App() {
 								style={{
 									display: "grid",
 									gap: "5px",
-									maxHeight: "320px",
+									maxHeight: isMobile ? "260px" : "320px",
 									overflowY: "auto",
 									padding: "6px",
 									backgroundColor: "#f8fafc",
@@ -1807,7 +1879,7 @@ export default function App() {
 												justifyContent: "space-between",
 												alignItems: "center",
 												gap: "6px",
-												padding: "8px 10px",
+												padding: "9px 10px",
 												border: isSelected ? "1.5px solid #0284c7" : "1px solid #e2e8f0",
 												backgroundColor: isSelected ? "#f0f9ff" : "#fff",
 												borderRadius: "6px",
@@ -1846,7 +1918,7 @@ export default function App() {
 														handleDeletePatient(patient.id);
 													}}
 													title="Διαγραφή καρτέλας"
-													style={{ padding: "4px", background: "transparent", border: "none", color: "#94a3b8", cursor: "pointer", flexShrink: 0 }}
+													style={{ padding: "5px", background: "transparent", border: "none", color: "#94a3b8", cursor: "pointer", flexShrink: 0 }}
 												>
 													<Trash2 size={15} />
 												</button>
@@ -1871,7 +1943,7 @@ export default function App() {
 					</div>
 
 					{!isDoctorView && (
-						<div style={{ padding: "14px 16px", backgroundColor: "#fffbeb", border: "1px solid #fde68a", borderRadius: "10px" }}>
+						<div style={{ padding: isMobile ? "12px 14px" : "14px 16px", backgroundColor: "#fffbeb", border: "1px solid #fde68a", borderRadius: "10px" }}>
 							<div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px" }}>
 								<h2 style={{ margin: 0, fontSize: "15px", color: "#92400e", display: "flex", alignItems: "center", gap: "6px" }}>
 									<Wallet size={16} />
@@ -1923,7 +1995,7 @@ export default function App() {
 					)}
 
 					{!isDoctorView && (
-						<div style={{ display: "grid", gap: "10px", padding: "14px 16px", backgroundColor: "#f8fafc", border: "1px solid #cbd5e1", borderRadius: "10px" }}>
+						<div style={{ display: "grid", gap: "10px", padding: isMobile ? "12px 14px" : "14px 16px", backgroundColor: "#f8fafc", border: "1px solid #cbd5e1", borderRadius: "10px" }}>
 							<div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
 								<Upload size={16} color="#0284c7" />
 								<h2 style={{ margin: 0, fontSize: "15px", color: "#0f172a" }}>Εισαγωγή Ασθενών από CSV</h2>
@@ -1985,7 +2057,7 @@ export default function App() {
 					)}
 
 					{!isDoctorView && (
-						<form onSubmit={handleAddPatient} style={{ display: "grid", gap: "10px", padding: "16px", backgroundColor: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: "10px" }}>
+						<form onSubmit={handleAddPatient} style={{ display: "grid", gap: "10px", padding: isMobile ? "14px" : "16px", backgroundColor: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: "10px" }}>
 							<h2 style={{ margin: "0 0 4px 0", fontSize: "16px", color: "#0f172a" }}>Νέος Ασθενής</h2>
 							<input
 								type="text"
@@ -2004,7 +2076,7 @@ export default function App() {
 								onChange={(e) => setAmka(sanitizeAmka(e.target.value))}
 								style={inputStyle}
 							/>
-							<div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" }}>
+							<div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "1fr 1fr", gap: "8px" }}>
 								<input
 									type="text"
 									placeholder="Κινητό τηλέφωνο"
@@ -2020,7 +2092,7 @@ export default function App() {
 									style={inputStyle}
 								/>
 							</div>
-							<div style={{ display: "grid", gridTemplateColumns: "1.4fr 1fr", gap: "8px" }}>
+							<div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "1.4fr 1fr", gap: "8px" }}>
 								<input
 									type="text"
 									placeholder="ΔΙΕΥΘΥΝΣΗ / ΠΕΡΙΟΧΗ"
@@ -2071,9 +2143,9 @@ export default function App() {
 				</section>
 
 				{/* Δεξιά Στήλη: Καρτέλα Ασθενή προσαρμοσμένη σε Γραμματεία ή Ιατρό */}
-				<section style={{ padding: "20px", border: "1px solid #e2e8f0", borderRadius: "10px", backgroundColor: "#fff", minHeight: "420px" }}>
+				<section style={{ padding: isMobile ? "14px" : "20px", border: "1px solid #e2e8f0", borderRadius: "10px", backgroundColor: "#fff", minHeight: isMobile ? "260px" : "420px" }}>
 					{!selectedPatient ? (
-						<div style={{ textAlign: "center", color: "#64748b", padding: "80px 16px" }}>
+						<div style={{ textAlign: "center", color: "#64748b", padding: isMobile ? "44px 12px" : "80px 16px" }}>
 							<FileText size={36} style={{ marginBottom: "8px", opacity: 0.5 }} />
 							<p style={{ margin: 0 }}>
 								{isDoctorView
@@ -2083,15 +2155,15 @@ export default function App() {
 						</div>
 					) : isEditing ? (
 						<form onSubmit={handleSaveEdit} style={{ display: "grid", gap: "12px" }}>
-							<div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "1px solid #e5e7eb", paddingBottom: "10px" }}>
-								<h2 style={{ margin: 0, fontSize: "18px" }}>Επεξεργασία Στοιχείων Ασθενή</h2>
+							<div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", borderBottom: "1px solid #e5e7eb", paddingBottom: "10px" }}>
+								<h2 style={{ margin: 0, fontSize: isMobile ? "16px" : "18px" }}>Επεξεργασία Στοιχείων Ασθενή</h2>
 								<button type="button" onClick={() => setIsEditing(false)} style={secondaryButtonStyle}>
 									<X size={16} />
 									Ακύρωση
 								</button>
 							</div>
 
-							<div style={{ display: "grid", gridTemplateColumns: "1.5fr 1fr", gap: "10px" }}>
+							<div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "1.5fr 1fr", gap: "10px" }}>
 								<label style={labelStyle}>
 									Ονοματεπώνυμο (ΚΕΦΑΛΑΙΑ) *
 									<input
@@ -2117,7 +2189,7 @@ export default function App() {
 								</label>
 							</div>
 
-							<div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
+							<div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "1fr 1fr", gap: "10px" }}>
 								<label style={labelStyle}>
 									Κινητό Τηλέφωνο
 									<input
@@ -2138,7 +2210,7 @@ export default function App() {
 								</label>
 							</div>
 
-							<div style={{ display: "grid", gridTemplateColumns: "1.4fr 1fr", gap: "10px" }}>
+							<div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "1.4fr 1fr", gap: "10px" }}>
 								<label style={labelStyle}>
 									Διεύθυνση (ΚΕΦΑΛΑΙΑ)
 									<input
@@ -2209,11 +2281,35 @@ export default function App() {
 							</button>
 						</form>
 					) : (
-						<div style={{ display: "grid", gap: "20px" }}>
-							<div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", borderBottom: "1px solid #e5e7eb", paddingBottom: "12px" }}>
+						<div style={{ display: "grid", gap: isMobile ? "14px" : "20px" }}>
+							<div
+								style={{
+									display: "flex",
+									flexDirection: isMobile ? "column" : "row",
+									justifyContent: "space-between",
+									alignItems: isMobile ? "stretch" : "flex-start",
+									gap: "10px",
+									borderBottom: "1px solid #e5e7eb",
+									paddingBottom: "12px"
+								}}
+							>
 								<div>
-									<h2 style={{ margin: 0, fontSize: "20px", color: "#0f172a" }}>{toUpperClean(selectedPatient.fullName)}</h2>
-									<div style={{ display: "flex", flexWrap: "wrap", gap: "14px", marginTop: "6px", fontSize: "14px", color: "#475569" }}>
+									<div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px" }}>
+										<h2 style={{ margin: 0, fontSize: isMobile ? "18px" : "20px", color: "#0f172a" }}>
+											{toUpperClean(selectedPatient.fullName)}
+										</h2>
+										{isMobile && (
+											<button
+												type="button"
+												onClick={() => setSelectedId(null)}
+												style={{ ...secondaryButtonStyle, padding: "5px 8px" }}
+											>
+												<X size={14} />
+												Κλείσιμο
+											</button>
+										)}
+									</div>
+									<div style={{ display: "flex", flexWrap: "wrap", gap: isMobile ? "8px 12px" : "14px", marginTop: "6px", fontSize: isMobile ? "13px" : "14px", color: "#475569" }}>
 										<span style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
 											<IdCard size={14} /> ΑΜΚΑ: {selectedPatient.amka || "—"}
 										</span>
@@ -2233,7 +2329,7 @@ export default function App() {
 										</span>
 									</div>
 								</div>
-								<button type="button" onClick={handleStartEdit} style={secondaryButtonStyle}>
+								<button type="button" onClick={handleStartEdit} style={{ ...secondaryButtonStyle, justifyContent: "center" }}>
 									<Edit3 size={16} />
 									Επεξεργασία Στοιχείων
 								</button>
@@ -2241,7 +2337,7 @@ export default function App() {
 
 							{isDoctorView && (
 								<div style={{ display: "grid", gap: "12px" }}>
-									<div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "10px" }}>
+									<div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "repeat(auto-fit, minmax(220px, 1fr))", gap: "10px" }}>
 										<div
 											style={{
 												padding: "10px 12px",
@@ -2302,7 +2398,7 @@ export default function App() {
 
 							{!isDoctorView && (
 								<>
-									<div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "10px" }}>
+									<div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "repeat(3, 1fr)", gap: "10px" }}>
 										<div style={statBoxStyle}>
 											<span style={{ fontSize: "12px", color: "#64748b" }}>Σύνολο Χρεώσεων</span>
 											<strong style={{ fontSize: "18px", color: "#0f172a" }}>{totalCharged.toFixed(2)} €</strong>
@@ -2317,7 +2413,7 @@ export default function App() {
 										</div>
 									</div>
 
-									<form onSubmit={handleAddVisit} style={{ display: "grid", gap: "12px", padding: "14px", backgroundColor: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: "8px" }}>
+									<form onSubmit={handleAddVisit} style={{ display: "grid", gap: "12px", padding: isMobile ? "12px" : "14px", backgroundColor: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: "8px" }}>
 										<div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px" }}>
 											<h3 style={{ margin: 0, fontSize: "15px", color: "#0f172a", display: "flex", alignItems: "center", gap: "6px" }}>
 												<PlusCircle size={17} color="#0284c7" />
@@ -2333,7 +2429,7 @@ export default function App() {
 											</button>
 										</div>
 
-										<div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: "8px" }}>
+										<div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "repeat(auto-fit, minmax(170px, 1fr))", gap: "8px" }}>
 											<div style={{ display: "grid", gridTemplateColumns: "1.2fr 0.8fr", gap: "8px" }}>
 												<label style={labelStyle}>
 													Ημερομηνία (dd-mm-yyyy) *
@@ -2459,7 +2555,7 @@ export default function App() {
 												</div>
 											</div>
 
-											<div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(105px, 1fr))", gap: "6px" }}>
+											<div style={{ display: "grid", gridTemplateColumns: isMobile ? "repeat(2, 1fr)" : "repeat(auto-fit, minmax(105px, 1fr))", gap: "6px" }}>
 												{nextSevenDays.map((dayItem) => {
 													const isPicked = dayItem.iso === selectedVisitDatePart;
 													return (
@@ -2539,7 +2635,7 @@ export default function App() {
 															onClick={() => handlePickSlotTime(slot.label)}
 															title={slot.isBusy ? "Κατειλημμένη ώρα" : `Επιλογή ${slot.label}`}
 															style={{
-																padding: "4px 8px",
+																padding: isMobile ? "5px 7px" : "4px 8px",
 																borderRadius: "6px",
 																fontSize: "12px",
 																fontWeight: "600",
@@ -2576,7 +2672,7 @@ export default function App() {
 											)}
 										</div>
 
-										<div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: "8px" }}>
+										<div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "repeat(auto-fit, minmax(140px, 1fr))", gap: "8px" }}>
 											<label style={labelStyle}>
 												Κατάσταση
 												<select value={status} onChange={(e) => setStatus(e.target.value)} style={inputStyle}>
@@ -2670,7 +2766,7 @@ export default function App() {
 															backgroundColor: "#f0f9ff"
 														}}
 													>
-														<div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: "8px" }}>
+														<div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "repeat(auto-fit, minmax(150px, 1fr))", gap: "8px" }}>
 															<div style={{ display: "grid", gridTemplateColumns: "1.2fr 0.8fr", gap: "8px" }}>
 																<label style={labelStyle}>
 																	Ημερομηνία (dd-mm-yyyy)
@@ -2735,7 +2831,7 @@ export default function App() {
 															</label>
 														</div>
 
-														<div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))", gap: "8px" }}>
+														<div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "repeat(auto-fit, minmax(130px, 1fr))", gap: "8px" }}>
 															<label style={labelStyle}>
 																Κατάσταση
 																<select
@@ -2780,7 +2876,7 @@ export default function App() {
 															style={inputStyle}
 														/>
 
-														<div style={{ display: "flex", justifyContent: "flex-end", gap: "8px" }}>
+														<div style={{ display: "flex", justifyContent: "flex-end", gap: "8px", flexWrap: "wrap" }}>
 															<button type="button" onClick={() => setEditingVisitId(null)} style={secondaryButtonStyle}>
 																<X size={14} />
 																Ακύρωση
@@ -2799,9 +2895,9 @@ export default function App() {
 													key={visit.id}
 													style={{
 														display: "flex",
+														flexDirection: isMobile ? "column" : "row",
 														justifyContent: "space-between",
-														alignItems: "center",
-														flexWrap: "wrap",
+														alignItems: isMobile ? "stretch" : "center",
 														gap: "10px",
 														padding: "12px",
 														border: "1px solid #e2e8f0",
@@ -2827,7 +2923,7 @@ export default function App() {
 																<Clock size={13} /> {formattedDateTime}
 															</span>
 															{!isDoctorView && (
-																<span style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
+																<span style={{ display: "inline-flex", alignItems: "center", gap: "4px", flexWrap: "wrap" }}>
 																	<Euro size={13} /> Χρέωση: <strong>{vCost.toFixed(2)}€</strong> | Πληρώθηκε: <strong>{vPaid.toFixed(2)}€</strong>
 																	{vDue > 0 && (
 																		<span style={{ color: "#b45309", fontWeight: "600" }}>
@@ -2889,8 +2985,8 @@ export default function App() {
 										Ακτινογραφίες Ασθενή ({patientXrays.length})
 									</h3>
 
-									<form onSubmit={handleAddXray} style={{ display: "grid", gap: "10px", padding: "14px", backgroundColor: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: "8px", marginBottom: "12px" }}>
-										<div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: "8px" }}>
+									<form onSubmit={handleAddXray} style={{ display: "grid", gap: "10px", padding: isMobile ? "12px" : "14px", backgroundColor: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: "8px", marginBottom: "12px" }}>
+										<div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "repeat(auto-fit, minmax(160px, 1fr))", gap: "8px" }}>
 											<label style={labelStyle}>
 												Είδος Ακτινογραφίας *
 												<select value={xrayType} onChange={(e) => setXrayType(e.target.value)} style={inputStyle}>
@@ -2977,7 +3073,7 @@ export default function App() {
 																backgroundColor: "#f0fdfa"
 															}}
 														>
-															<div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: "8px" }}>
+															<div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "repeat(auto-fit, minmax(150px, 1fr))", gap: "8px" }}>
 																<label style={labelStyle}>
 																	Είδος Ακτινογραφίας *
 																	<select
@@ -3034,7 +3130,7 @@ export default function App() {
 																style={inputStyle}
 															/>
 
-															<div style={{ display: "flex", justifyContent: "flex-end", gap: "8px" }}>
+															<div style={{ display: "flex", justifyContent: "flex-end", gap: "8px", flexWrap: "wrap" }}>
 																<button type="button" onClick={() => setEditingXrayId(null)} style={secondaryButtonStyle}>
 																	<X size={14} />
 																	Ακύρωση
@@ -3053,9 +3149,9 @@ export default function App() {
 														key={xray.id}
 														style={{
 															display: "flex",
+															flexDirection: isMobile ? "column" : "row",
 															justifyContent: "space-between",
-															alignItems: "center",
-															flexWrap: "wrap",
+															alignItems: isMobile ? "stretch" : "center",
 															gap: "10px",
 															padding: "12px",
 															border: "1px solid #e2e8f0",
