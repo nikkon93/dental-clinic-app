@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import loginBgImage from "./login-bg.png";
+import LegacyCsvImporter from "./LegacyCsvImporter";
 import {
 	UserPlus,
 	Search,
@@ -578,6 +579,7 @@ export default function App() {
 		url: "",
 		notes: ""
 	});
+	const [showLegacyImport, setShowLegacyImport] = useState(false);
 
 	useEffect(() => {
 		if (typeof document === "undefined") return;
