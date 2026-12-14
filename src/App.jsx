@@ -2096,7 +2096,7 @@ export default function App() {
 								</div>
 								<button
 									type="button"
-									onClick={() => setShowLegacyImport(true)}
+									onClick={() => setShowLegacyImport(true)} 
 									style={{ ...secondaryButtonStyle, backgroundColor: "#eef2ff", color: "#3730a3", borderColor: "#c7d2fe" }}
 								>
 									Εισαγωγή Παλιάς Βάσης (2 CSV)
