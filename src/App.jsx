@@ -71,8 +71,6 @@ const TOOTH_FAVICON_HREF = `data:image/svg+xml,${encodeURIComponent(
 	</svg>`
 )}`;
 
-// Μοντέρνα αφηρημένη/γεωμετρική εικόνα φόντου (data URI SVG) για τη σελίδα σύνδεσης
-
 const TREATMENT_PRESETS = [
 	"Έλεγχος / Διάγνωση",
 	"Καθαρισμός & Στίλβωση",
@@ -698,7 +696,7 @@ export default function App() {
 		);
 	}
 
-if (!user) {
+	if (!user) {
 		return (
 			<div
 				style={{
@@ -2091,9 +2089,18 @@ if (!user) {
 
 					{!isDoctorView && (
 						<div style={{ display: "grid", gap: "10px", padding: isMobile ? "12px 14px" : "14px 16px", backgroundColor: "#f8fafc", border: "1px solid #cbd5e1", borderRadius: "10px" }}>
-							<div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-								<Upload size={16} color="#0284c7" />
-								<h2 style={{ margin: 0, fontSize: "15px", color: "#0f172a" }}>Εισαγωγή Ασθενών από CSV</h2>
+							<div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+								<div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+									<Upload size={16} color="#0284c7" />
+									<h2 style={{ margin: 0, fontSize: "15px", color: "#0f172a" }}>Εισαγωγή Ασθενών από CSV</h2>
+								</div>
+								<button
+									type="button"
+									onClick={() => setShowLegacyImport(true)}
+									style={{ ...secondaryButtonStyle, backgroundColor: "#eef2ff", color: "#3730a3", borderColor: "#c7d2fe" }}
+								>
+									Εισαγωγή Παλιάς Βάσης (2 CSV)
+								</button>
 							</div>
 
 							<input
@@ -3315,6 +3322,16 @@ if (!user) {
 					)}
 				</section>
 			</div>
+
+			{showLegacyImport && (
+				<LegacyCsvImporter
+					db={db}
+					onClose={() => setShowLegacyImport(false)}
+					onCompleted={() => {
+						setShowLegacyImport(false);
+					}}
+				/>
+			)}
 		</main>
 	);
 }
