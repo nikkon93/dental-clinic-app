@@ -181,13 +181,17 @@ export default function LegacyCsvImporter({ db, onClose, onCompleted }) {
 				.join("\n")
 				.trim();
 
-			const phonePrimary = (row.MOBILE || row.HOME_NUMBER || "").replace(/[\r\n]+/g, " ").trim();
-			const phoneSecondary = row.MOBILE && row.HOME_NUMBER ? row.HOME_NUMBER.replace(/[\r\n]+/g, " ").trim() : "";
+			const mobilePhone = (row.MOBILE || "").replace(/[\r\n]+/g, " ").trim();
+			const homePhone = (row.HOME_NUMBER || "").replace(/[\r\n]+/g, " ").trim();
+			const phonePrimary = mobilePhone || homePhone;
+			const phoneSecondary = mobilePhone && homePhone ? homePhone : "";
 
 			const patientObj = {
 				legacyCustomerId: row.CUSTOMERID || "",
 				name: rawName,
 				normName: norm,
+				mobilePhone,
+				homePhone,
 				phone: phonePrimary,
 				secondaryPhone: phoneSecondary,
 				address: (row.ADDRES || row.ADDRESS || "").replace(/[\r\n]+/g, " ").trim(),
@@ -198,6 +202,8 @@ export default function LegacyCsvImporter({ db, onClose, onCompleted }) {
 
 			if (patientMap.has(norm)) {
 				const existing = patientMap.get(norm);
+				if (!existing.mobilePhone && patientObj.mobilePhone) existing.mobilePhone = patientObj.mobilePhone;
+				if (!existing.homePhone && patientObj.homePhone) existing.homePhone = patientObj.homePhone;
 				if (!existing.phone && patientObj.phone) existing.phone = patientObj.phone;
 				if (!existing.address && patientObj.address) existing.address = patientObj.address;
 				if (patientObj.notes) {
@@ -256,6 +262,8 @@ export default function LegacyCsvImporter({ db, onClose, onCompleted }) {
 						legacyCustomerId: row.CUSTOMER_ID || "",
 						name: rawName,
 						normName: norm,
+						mobilePhone: "",
+						homePhone: "",
 						phone: "",
 						secondaryPhone: "",
 						address: "",
@@ -290,7 +298,7 @@ export default function LegacyCsvImporter({ db, onClose, onCompleted }) {
 
 		let totalCostAll = 0;
 		let totalPaidAll = 0;
-		const finalPatients = Array.from(patientMap.values()).map((p) => {
+		const finalPatients = Array.from(patientMap.values()).map((p, index) => {
 			p.visits.sort((a, b) => (b.date || "").localeCompare(a.date || ""));
 			const costSum = p.visits.reduce((acc, v) => acc + v.cost, 0);
 			const paidSum = p.visits.reduce((acc, v) => acc + v.paid, 0);
@@ -298,6 +306,7 @@ export default function LegacyCsvImporter({ db, onClose, onCompleted }) {
 			totalPaidAll += paidSum;
 			return {
 				...p,
+				createdAt: Date.now() - index,
 				totalCost: costSum,
 				totalPaid: paidSum,
 				balance: costSum - paidSum,
@@ -334,14 +343,23 @@ export default function LegacyCsvImporter({ db, onClose, onCompleted }) {
 				chunk.forEach((p) => {
 					const newDocRef = doc(patientsCol);
 					batch.set(newDocRef, {
+						fullName: p.name.toLocaleUpperCase("el-GR"),
 						name: p.name,
-						phone: p.phone,
+						amka: "",
+						mobilePhone: p.mobilePhone || "",
+						homePhone: p.homePhone || "",
+						phone: p.phone || "",
 						secondaryPhone: p.secondaryPhone || "",
-						address: p.address,
-						notes: p.notes,
+						address: (p.address || "").toLocaleUpperCase("el-GR"),
+						birthDate: "",
+						allergies: "",
+						medicalHistory: "",
+						notes: p.notes || "",
+						doctorNotes: "",
+						xrayImages: [],
 						legacyCustomerId: p.legacyCustomerId || "",
 						visits: p.visits,
-						createdAt: new Date().toISOString(),
+						createdAt: p.createdAt,
 					});
 				});
 
@@ -359,12 +377,48 @@ export default function LegacyCsvImporter({ db, onClose, onCompleted }) {
 	};
 
 	return (
-		<div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 p-4 backdrop-blur-sm">
-			<div className="flex max-h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
-				<div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-6 py-4">
+		<div
+			style={{
+				position: "fixed",
+				inset: 0,
+				zIndex: 9999,
+				display: "flex",
+				alignItems: "center",
+				justifyContent: "center",
+				backgroundColor: "rgba(15, 23, 42, 0.72)",
+				padding: "16px",
+				fontFamily: "sans-serif"
+			}}
+		>
+			<div
+				style={{
+					display: "flex",
+					flexDirection: "column",
+					maxHeight: "90vh",
+					width: "100%",
+					maxWidth: "980px",
+					overflow: "hidden",
+					borderRadius: "14px",
+					backgroundColor: "#ffffff",
+					boxShadow: "0 24px 48px rgba(15, 23, 42, 0.35)"
+				}}
+			>
+				<div
+					style={{
+						display: "flex",
+						alignItems: "center",
+						justifyContent: "space-between",
+						gap: "12px",
+						borderBottom: "1px solid #e2e8f0",
+						backgroundColor: "#f8fafc",
+						padding: "16px 22px"
+					}}
+				>
 					<div>
-						<h2 className="text-lg font-bold text-slate-800">Εισαγωγή Παλιάς Βάσης (Πελάτες + Εργασίες)</h2>
-						<p className="text-xs text-slate-500">
+						<h2 style={{ margin: 0, fontSize: "18px", fontWeight: "700", color: "#0f172a" }}>
+							Εισαγωγή Παλιάς Βάσης (Πελάτες + Εργασίες)
+						</h2>
+						<p style={{ margin: "4px 0 0", fontSize: "12px", color: "#64748b" }}>
 							Ανέβασε τα 2 αρχεία CSV (UTF-8) για αυτόματη σύνδεση καρτελών, εργασιών και υπολοίπων.
 						</p>
 					</div>
@@ -372,57 +426,85 @@ export default function LegacyCsvImporter({ db, onClose, onCompleted }) {
 						type="button"
 						onClick={onClose}
 						disabled={importing}
-						className="rounded-lg px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-200"
+						style={{
+							padding: "7px 12px",
+							borderRadius: "8px",
+							border: "1px solid #cbd5e1",
+							backgroundColor: "#ffffff",
+							color: "#334155",
+							fontSize: "13px",
+							fontWeight: "600",
+							cursor: importing ? "not-allowed" : "pointer"
+						}}
 					>
 						Κλείσιμο
 					</button>
 				</div>
 
-				<div className="flex-1 space-y-5 overflow-y-auto p-6">
-					<div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-						<label className="flex cursor-pointer flex-col rounded-xl border-2 border-dashed border-slate-300 p-4 transition hover:border-sky-500 hover:bg-sky-50/40">
-							<span className="text-sm font-semibold text-slate-800">1. Αρχείο Πελατών (CSV)</span>
-							<span className="mt-1 text-xs text-slate-500">
+				<div style={{ flex: 1, overflowY: "auto", padding: "20px 22px", display: "grid", gap: "18px" }}>
+					<div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: "14px" }}>
+						<label
+							style={{
+								display: "flex",
+								flexDirection: "column",
+								borderRadius: "12px",
+								border: "2px dashed #cbd5e1",
+								padding: "14px",
+								backgroundColor: "#f8fafc",
+								cursor: "pointer"
+							}}
+						>
+							<span style={{ fontSize: "14px", fontWeight: "600", color: "#0f172a" }}>1. Αρχείο Πελατών (CSV)</span>
+							<span style={{ marginTop: "4px", fontSize: "12px", color: "#64748b" }}>
 								Στήλες: CUSTOMERID, SURNAME_NAME, ADDRES, MOBILE, COMMENTS...
 							</span>
 							<input
 								type="file"
 								accept=".csv,text/csv"
 								onChange={(e) => handleFileUpload(e, "patients")}
-								className="mt-3 text-xs text-slate-600"
+								style={{ marginTop: "10px", fontSize: "12px" }}
 							/>
 							{patientsFileName && (
-								<span className="mt-2 text-xs font-medium text-emerald-700">
+								<span style={{ marginTop: "8px", fontSize: "12px", fontWeight: "600", color: "#15803d" }}>
 									✓ {patientsFileName} ({patientsRows.length} γραμμές)
 								</span>
 							)}
 						</label>
 
-						<label className="flex cursor-pointer flex-col rounded-xl border-2 border-dashed border-slate-300 p-4 transition hover:border-sky-500 hover:bg-sky-50/40">
-							<span className="text-sm font-semibold text-slate-800">2. Αρχείο Εργασιών (CSV)</span>
-							<span className="mt-1 text-xs text-slate-500">
+						<label
+							style={{
+								display: "flex",
+								flexDirection: "column",
+								borderRadius: "12px",
+								border: "2px dashed #cbd5e1",
+								padding: "14px",
+								backgroundColor: "#f8fafc",
+								cursor: "pointer"
+							}}
+						>
+							<span style={{ fontSize: "14px", fontWeight: "600", color: "#0f172a" }}>2. Αρχείο Εργασιών (CSV)</span>
+							<span style={{ marginTop: "4px", fontSize: "12px", color: "#64748b" }}>
 								Στήλες: SURNAME_NAME, ACTION, REMARKS, TOTAL_COST, CREDIT, DATE_OF_VISIT...
 							</span>
 							<input
 								type="file"
 								accept=".csv,text/csv"
 								onChange={(e) => handleFileUpload(e, "visits")}
-								className="mt-3 text-xs text-slate-600"
+								style={{ marginTop: "10px", fontSize: "12px" }}
 							/>
 							{visitsFileName && (
-								<span className="mt-2 text-xs font-medium text-emerald-700">
+								<span style={{ marginTop: "8px", fontSize: "12px", fontWeight: "600", color: "#15803d" }}>
 									✓ {visitsFileName} ({visitsRows.length} γραμμές)
 								</span>
 							)}
 						</label>
 					</div>
 
-					<label className="flex items-center gap-2 text-sm text-slate-700">
+					<label style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "14px", color: "#334155", cursor: "pointer" }}>
 						<input
 							type="checkbox"
 							checked={createMissingPatients}
 							onChange={(e) => setCreateMissingPatients(e.target.checked)}
-							className="h-4 w-4 rounded border-slate-300 text-sky-600"
 						/>
 						<span>
 							Δημιουργία καρτέλας αυτόματα αν κάποιος ασθενής υπάρχει μόνο στο αρχείο Εργασιών (
@@ -431,22 +513,22 @@ export default function LegacyCsvImporter({ db, onClose, onCompleted }) {
 					</label>
 
 					{(patientsRows.length > 0 || visitsRows.length > 0) && (
-						<div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-							<div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-								<div className="text-xs text-slate-500">Έτοιμοι Ασθενείς</div>
-								<div className="text-xl font-bold text-slate-800">{previewData.finalPatients.length}</div>
+						<div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: "10px" }}>
+							<div style={{ borderRadius: "10px", border: "1px solid #e2e8f0", backgroundColor: "#f8fafc", padding: "12px" }}>
+								<div style={{ fontSize: "12px", color: "#64748b" }}>Έτοιμοι Ασθενείς</div>
+								<div style={{ fontSize: "20px", fontWeight: "700", color: "#0f172a" }}>{previewData.finalPatients.length}</div>
 							</div>
-							<div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-								<div className="text-xs text-slate-500">Συνδεδεμένες Εργασίες</div>
-								<div className="text-xl font-bold text-sky-700">{previewData.matchedVisitsCount}</div>
+							<div style={{ borderRadius: "10px", border: "1px solid #e2e8f0", backgroundColor: "#f8fafc", padding: "12px" }}>
+								<div style={{ fontSize: "12px", color: "#64748b" }}>Συνδεδεμένες Εργασίες</div>
+								<div style={{ fontSize: "20px", fontWeight: "700", color: "#0369a1" }}>{previewData.matchedVisitsCount}</div>
 							</div>
-							<div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-								<div className="text-xs text-slate-500">Αυτόματα Ταιριάσματα</div>
-								<div className="text-xl font-bold text-amber-600">{previewData.fuzzyMatchesLog.length}</div>
+							<div style={{ borderRadius: "10px", border: "1px solid #e2e8f0", backgroundColor: "#f8fafc", padding: "12px" }}>
+								<div style={{ fontSize: "12px", color: "#64748b" }}>Αυτόματα Ταιριάσματα</div>
+								<div style={{ fontSize: "20px", fontWeight: "700", color: "#b45309" }}>{previewData.fuzzyMatchesLog.length}</div>
 							</div>
-							<div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-								<div className="text-xs text-slate-500">Συνολικό Υπόλοιπο</div>
-								<div className="text-xl font-bold text-rose-600">
+							<div style={{ borderRadius: "10px", border: "1px solid #e2e8f0", backgroundColor: "#f8fafc", padding: "12px" }}>
+								<div style={{ fontSize: "12px", color: "#64748b" }}>Συνολικό Υπόλοιπο</div>
+								<div style={{ fontSize: "20px", fontWeight: "700", color: "#be123c" }}>
 									{previewData.totalBalanceAll.toLocaleString("el-GR")} €
 								</div>
 							</div>
@@ -454,11 +536,11 @@ export default function LegacyCsvImporter({ db, onClose, onCompleted }) {
 					)}
 
 					{previewData.fuzzyMatchesLog.length > 0 && (
-						<div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
-							<div className="font-semibold">
+						<div style={{ borderRadius: "10px", border: "1px solid #fde68a", backgroundColor: "#fffbeb", padding: "12px", fontSize: "12px", color: "#78350f" }}>
+							<div style={{ fontWeight: "700" }}>
 								Ονόματα που συνδέθηκαν αυτόματα λόγω μικροδιαφοράς ορθογραφίας:
 							</div>
-							<div className="mt-1 max-h-24 overflow-y-auto space-y-0.5">
+							<div style={{ marginTop: "6px", maxHeight: "96px", overflowY: "auto" }}>
 								{previewData.fuzzyMatchesLog.map((m, idx) => (
 									<div key={idx}>
 										• «{m.from}» → <strong>«{m.to}»</strong>
@@ -470,41 +552,37 @@ export default function LegacyCsvImporter({ db, onClose, onCompleted }) {
 
 					{previewData.finalPatients.length > 0 && (
 						<div>
-							<h3 className="mb-2 text-sm font-semibold text-slate-700">
+							<h3 style={{ margin: "0 0 8px", fontSize: "14px", fontWeight: "600", color: "#334155" }}>
 								Προεπισκόπηση Ασθενών & Ιστορικού (πρώτοι 50)
 							</h3>
-							<div className="max-h-72 overflow-auto rounded-xl border border-slate-200">
-								<table className="w-full text-left text-xs">
-									<thead className="sticky top-0 bg-slate-100 text-slate-700">
-										<tr>
-											<th className="px-3 py-2">Ονοματεπώνυμο</th>
-											<th className="px-3 py-2">Τηλέφωνο</th>
-											<th className="px-3 py-2">Εργασίες</th>
-											<th className="px-3 py-2">Χρέωση</th>
-											<th className="px-3 py-2">Πληρωμή</th>
-											<th className="px-3 py-2">Υπόλοιπο</th>
+							<div style={{ maxHeight: "260px", overflow: "auto", borderRadius: "10px", border: "1px solid #e2e8f0" }}>
+								<table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left", fontSize: "12px" }}>
+									<thead>
+										<tr style={{ backgroundColor: "#f1f5f9", color: "#334155" }}>
+											<th style={{ padding: "8px 12px" }}>Ονοματεπώνυμο</th>
+											<th style={{ padding: "8px 12px" }}>Τηλέφωνο</th>
+											<th style={{ padding: "8px 12px" }}>Εργασίες</th>
+											<th style={{ padding: "8px 12px" }}>Χρέωση</th>
+											<th style={{ padding: "8px 12px" }}>Πληρωμή</th>
+											<th style={{ padding: "8px 12px" }}>Υπόλοιπο</th>
 										</tr>
 									</thead>
-									<tbody className="divide-y divide-slate-100">
+									<tbody>
 										{previewData.finalPatients.slice(0, 50).map((p, idx) => (
-											<tr key={idx} className="hover:bg-slate-50">
-												<td className="px-3 py-2 font-medium text-slate-800">
+											<tr key={idx} style={{ borderTop: "1px solid #f1f5f9" }}>
+												<td style={{ padding: "8px 12px", fontWeight: "600", color: "#0f172a" }}>
 													{p.name}
 													{p.matchType === "auto_created_from_visits" && (
-														<span className="ml-1.5 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] text-amber-800">
+														<span style={{ marginLeft: "6px", borderRadius: "4px", backgroundColor: "#fef3c7", padding: "2px 6px", fontSize: "10px", color: "#92400e" }}>
 															Από εργασίες
 														</span>
 													)}
 												</td>
-												<td className="px-3 py-2 text-slate-600">{p.phone || "-"}</td>
-												<td className="px-3 py-2 text-slate-700">{p.visits.length}</td>
-												<td className="px-3 py-2 text-slate-700">{p.totalCost} €</td>
-												<td className="px-3 py-2 text-emerald-700">{p.totalPaid} €</td>
-												<td
-													className={`px-3 py-2 font-semibold ${
-														p.balance > 0 ? "text-rose-600" : "text-slate-600"
-													}`}
-												>
+												<td style={{ padding: "8px 12px", color: "#475569" }}>{p.phone || "-"}</td>
+												<td style={{ padding: "8px 12px", color: "#334155" }}>{p.visits.length}</td>
+												<td style={{ padding: "8px 12px", color: "#334155" }}>{p.totalCost} €</td>
+												<td style={{ padding: "8px 12px", color: "#15803d" }}>{p.totalPaid} €</td>
+												<td style={{ padding: "8px 12px", fontWeight: "700", color: p.balance > 0 ? "#be123c" : "#475569" }}>
 													{p.balance} €
 												</td>
 											</tr>
@@ -516,20 +594,31 @@ export default function LegacyCsvImporter({ db, onClose, onCompleted }) {
 					)}
 
 					{errorMsg && (
-						<div className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs font-medium text-rose-700">
+						<div style={{ borderRadius: "8px", border: "1px solid #fecdd3", backgroundColor: "#fff1f2", padding: "10px 12px", fontSize: "12px", fontWeight: "600", color: "#be123c" }}>
 							{errorMsg}
 						</div>
 					)}
 
 					{progressText && (
-						<div className="rounded-lg border border-sky-200 bg-sky-50 p-3 text-xs font-medium text-sky-800">
+						<div style={{ borderRadius: "8px", border: "1px solid #bae6fd", backgroundColor: "#f0f9ff", padding: "10px 12px", fontSize: "12px", fontWeight: "600", color: "#0369a1" }}>
 							{progressText}
 						</div>
 					)}
 				</div>
 
-				<div className="flex items-center justify-between border-t border-slate-200 bg-slate-50 px-6 py-4">
-					<span className="text-xs text-slate-500">
+				<div
+					style={{
+						display: "flex",
+						alignItems: "center",
+						justifyContent: "space-between",
+						flexWrap: "wrap",
+						gap: "12px",
+						borderTop: "1px solid #e2e8f0",
+						backgroundColor: "#f8fafc",
+						padding: "14px 22px"
+					}}
+				>
+					<span style={{ fontSize: "12px", color: "#64748b" }}>
 						Απορρίφθηκαν {previewData.skippedPatients.length} κενές/άκυρες γραμμές πελατών &{" "}
 						{previewData.skippedVisits.length} εργασιών.
 					</span>
@@ -537,7 +626,16 @@ export default function LegacyCsvImporter({ db, onClose, onCompleted }) {
 						type="button"
 						disabled={importing || previewData.finalPatients.length === 0}
 						onClick={handleImportToFirestore}
-						className="rounded-xl bg-sky-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-50"
+						style={{
+							borderRadius: "10px",
+							border: "none",
+							backgroundColor: importing || previewData.finalPatients.length === 0 ? "#94a3b8" : "#0284c7",
+							padding: "10px 18px",
+							fontSize: "13px",
+							fontWeight: "700",
+							color: "#ffffff",
+							cursor: importing || previewData.finalPatients.length === 0 ? "not-allowed" : "pointer"
+						}}
 					>
 						{importing
 							? "Γίνεται εισαγωγή..."
