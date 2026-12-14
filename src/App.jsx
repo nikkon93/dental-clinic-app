@@ -33,7 +33,8 @@ import {
 	IdCard,
 	CalendarRange,
 	ChevronLeft,
-	ChevronRight
+	ChevronRight,
+	Users
 } from "lucide-react";
 import {
 	collection,
@@ -285,6 +286,10 @@ function buildVerticalDayAgendaRows(dayAppointments) {
 	return { rows, extraAppts };
 }
 
+function getPatientDisplayName(patient) {
+	return toUpperClean(patient?.fullName || patient?.name || "ΧΩΡΙΣ ΟΝΟΜΑ");
+}
+
 function getPatientBalance(patient) {
 	const visitsList = Array.isArray(patient?.visits) ? patient.visits : [];
 	return visitsList.reduce(
@@ -487,6 +492,8 @@ export default function App() {
 	const [loading, setLoading] = useState(false);
 	const [search, setSearch] = useState("");
 	const [onlyWithBalance, setOnlyWithBalance] = useState(false);
+	const [showAllPatients, setShowAllPatients] = useState(false);
+	const [showDebtorsSummary, setShowDebtorsSummary] = useState(false);
 	const [agendaTab, setAgendaTab] = useState("today");
 	const [weekAnchor, setWeekAnchor] = useState("today");
 
@@ -613,6 +620,8 @@ export default function App() {
 				setEditingVisitId(null);
 				setEditingXrayId(null);
 				setShowDayPreview(false);
+				setShowDebtorsSummary(false);
+				setShowAllPatients(false);
 			}
 		});
 
@@ -827,7 +836,7 @@ export default function App() {
 			.map((v) => ({
 				...v,
 				patientId: patient.id,
-				patientName: patient.fullName || "ΧΩΡΙΣ ΟΝΟΜΑ",
+				patientName: getPatientDisplayName(patient),
 				patientPhone: patient.mobilePhone || patient.homePhone || patient.phone || "",
 				patientAmka: patient.amka || "",
 				datePart: String(v.date).slice(0, 10)
@@ -1034,7 +1043,7 @@ export default function App() {
 		setEditingVisitId(null);
 		setEditingXrayId(null);
 		setEditForm({
-			fullName: toUpperClean(patient.fullName || ""),
+			fullName: getPatientDisplayName(patient),
 			amka: sanitizeAmka(patient.amka || ""),
 			mobilePhone: patient.mobilePhone || (!patient.homePhone ? patient.phone || "" : ""),
 			homePhone: patient.homePhone || "",
@@ -1057,7 +1066,7 @@ export default function App() {
 	function handleStartEdit() {
 		if (!selectedPatient) return;
 		setEditForm({
-			fullName: toUpperClean(selectedPatient.fullName || ""),
+			fullName: getPatientDisplayName(selectedPatient),
 			amka: sanitizeAmka(selectedPatient.amka || ""),
 			mobilePhone: selectedPatient.mobilePhone || (!selectedPatient.homePhone ? selectedPatient.phone || "" : ""),
 			homePhone: selectedPatient.homePhone || "",
@@ -1342,13 +1351,14 @@ export default function App() {
 	}
 
 	const trimmedSearch = search.trim().toLowerCase();
-	const hasSearchOrFilter = Boolean(trimmedSearch) || (!isDoctorView && onlyWithBalance);
+	const hasActiveFilter = Boolean(trimmedSearch) || (!isDoctorView && onlyWithBalance) || showAllPatients;
 
-	const matchingPatients = hasSearchOrFilter
+	const matchingPatients = hasActiveFilter
 		? patients.filter((p) => {
+				const displayName = getPatientDisplayName(p).toLowerCase();
 				const matchesQuery =
 					!trimmedSearch ||
-					(p.fullName || "").toLowerCase().includes(trimmedSearch) ||
+					displayName.includes(trimmedSearch) ||
 					(p.amka || "").includes(search.trim()) ||
 					(p.mobilePhone || "").includes(search.trim()) ||
 					(p.homePhone || "").includes(search.trim()) ||
@@ -1360,7 +1370,8 @@ export default function App() {
 		  })
 		: [];
 
-	const filteredPatients = matchingPatients.slice(0, 25);
+	const resultLimit = showAllPatients && !trimmedSearch && !onlyWithBalance ? 200 : 25;
+	const filteredPatients = matchingPatients.slice(0, resultLimit);
 
 	return (
 		<main
@@ -1487,21 +1498,37 @@ export default function App() {
 							alignItems: "center",
 							justifyContent: isMobile ? "space-between" : "flex-start",
 							flex: isMobile ? "1 1 100%" : "0 0 auto",
-							gap: "10px",
-							padding: "8px 12px",
+							gap: "8px",
+							padding: "6px 10px",
 							borderRadius: "10px",
 							backgroundColor: totalClinicReceivables > 0 ? "#fffbeb" : "#f8fafc",
 							border: totalClinicReceivables > 0 ? "1px solid #fde68a" : "1px solid #e2e8f0"
 						}}
 					>
-						<div style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "13px" }}>
+						<button
+							type="button"
+							onClick={() => setShowDebtorsSummary((prev) => !prev)}
+							title="Προβολή συγκεντρωτικής λίστας οφειλών"
+							style={{
+								display: "inline-flex",
+								alignItems: "center",
+								gap: "8px",
+								fontSize: "13px",
+								background: "transparent",
+								border: "none",
+								padding: "2px 4px",
+								cursor: "pointer",
+								color: "inherit",
+								textAlign: "left"
+							}}
+						>
 							<Wallet size={18} color={totalClinicReceivables > 0 ? "#b45309" : "#64748b"} />
 							<span style={{ color: "#64748b" }}>Σύνολο οφειλών: </span>
 							<strong style={{ fontSize: "15px", color: totalClinicReceivables > 0 ? "#b45309" : "#0f172a" }}>
 								{totalClinicReceivables.toFixed(2)} €
 							</strong>
 							<span style={{ color: "#64748b" }}>({debtors.length})</span>
-						</div>
+						</button>
 
 						{isMobile && (
 							<button type="button" onClick={handleLogout} style={{ ...secondaryButtonStyle, padding: "6px 9px" }} title="Αποσύνδεση">
@@ -1519,6 +1546,121 @@ export default function App() {
 					)}
 				</div>
 			</header>
+
+			{/* Συγκεντρωτική Προβολή Οφειλών Πελατών */}
+			{showDebtorsSummary && (
+				<div
+					style={{
+						position: "fixed",
+						inset: 0,
+						zIndex: 9999,
+						display: "flex",
+						alignItems: "center",
+						justifyContent: "center",
+						backgroundColor: "rgba(15, 23, 42, 0.65)",
+						padding: isMobile ? "12px" : "20px"
+					}}
+				>
+					<div
+						style={{
+							display: "flex",
+							flexDirection: "column",
+							maxHeight: "88vh",
+							width: "100%",
+							maxWidth: "860px",
+							overflow: "hidden",
+							borderRadius: "14px",
+							backgroundColor: "#ffffff",
+							border: "1.5px solid #f59e0b",
+							boxShadow: "0 24px 48px rgba(15, 23, 42, 0.35)"
+						}}
+					>
+						<div
+							style={{
+								display: "flex",
+								justifyContent: "space-between",
+								alignItems: "center",
+								flexWrap: "wrap",
+								gap: "10px",
+								padding: "14px 18px",
+								backgroundColor: "#fffbeb",
+								borderBottom: "1px solid #fde68a"
+							}}
+						>
+							<div>
+								<h2 style={{ margin: 0, fontSize: "17px", color: "#92400e", display: "flex", alignItems: "center", gap: "8px" }}>
+									<Wallet size={19} />
+									Συγκεντρωτική Λίστα Οφειλών ({debtors.length} πελάτες)
+								</h2>
+								<div style={{ fontSize: "13px", color: "#78350f", marginTop: "3px" }}>
+									Συνολικό ανοιχτό υπόλοιπο ιατρείου: <strong>{totalClinicReceivables.toFixed(2)} €</strong>
+								</div>
+							</div>
+
+							<button
+								type="button"
+								onClick={() => setShowDebtorsSummary(false)}
+								style={secondaryButtonStyle}
+							>
+								<X size={15} />
+								Κλείσιμο
+							</button>
+						</div>
+
+						<div style={{ flex: 1, overflowY: "auto", padding: "16px 18px" }}>
+							{debtors.length === 0 ? (
+								<p style={{ margin: 0, fontSize: "14px", color: "#64748b", textAlign: "center", padding: "24px 0" }}>
+									Κανένας πελάτης δεν έχει υπόλοιπο οφειλής αυτή τη στιγμή.
+								</p>
+							) : (
+								<div style={{ overflowX: "auto", border: "1px solid #e2e8f0", borderRadius: "10px" }}>
+									<table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left", fontSize: "13px" }}>
+										<thead>
+											<tr style={{ backgroundColor: "#f8fafc", color: "#334155", borderBottom: "1px solid #e2e8f0" }}>
+												<th style={{ padding: "10px 12px" }}>Ονοματεπώνυμο</th>
+												<th style={{ padding: "10px 12px" }}>Τηλέφωνο</th>
+												<th style={{ padding: "10px 12px" }}>Πράξεις</th>
+												<th style={{ padding: "10px 12px" }}>Υπόλοιπο</th>
+												<th style={{ padding: "10px 12px", textAlign: "right" }}>Ενέργεια</th>
+											</tr>
+										</thead>
+										<tbody>
+											{debtors.map((debtor) => {
+												const phoneText = debtor.mobilePhone || debtor.homePhone || debtor.phone || "—";
+												const visitsCount = Array.isArray(debtor.visits) ? debtor.visits.length : 0;
+												return (
+													<tr key={debtor.id} style={{ borderTop: "1px solid #f1f5f9" }}>
+														<td style={{ padding: "10px 12px", fontWeight: "700", color: "#0f172a" }}>
+															{getPatientDisplayName(debtor)}
+														</td>
+														<td style={{ padding: "10px 12px", color: "#475569" }}>{phoneText}</td>
+														<td style={{ padding: "10px 12px", color: "#475569" }}>{visitsCount}</td>
+														<td style={{ padding: "10px 12px", fontWeight: "700", color: "#b45309", whiteSpace: "nowrap" }}>
+															{debtor.balance.toFixed(2)} €
+														</td>
+														<td style={{ padding: "10px 12px", textAlign: "right" }}>
+															<button
+																type="button"
+																onClick={() => {
+																	handleSelectPatient(debtor);
+																	setShowDebtorsSummary(false);
+																}}
+																style={secondaryButtonStyle}
+															>
+																Καρτέλα
+															</button>
+														</td>
+													</tr>
+												);
+											})}
+										</tbody>
+									</table>
+								</div>
+							)}
+						</div>
+					</div>
+				</div>
+			)}
 
 			{/* Προεπισκόπηση Ατζέντας Ημέρας (Ημερομηνία σαν Header, Κάθετα οι Ώρες) */}
 			{showDayPreview && (
@@ -1918,39 +2060,57 @@ export default function App() {
 							)}
 						</div>
 
-						{!isDoctorView && (
-							<div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", marginBottom: "8px", flexWrap: "wrap" }}>
-								<label style={{ display: "inline-flex", alignItems: "center", gap: "6px", fontSize: "12px", color: "#334155", cursor: "pointer" }}>
-									<input
-										type="checkbox"
-										checked={onlyWithBalance}
-										onChange={(e) => setOnlyWithBalance(e.target.checked)}
-									/>
-									Μόνο με υπόλοιπο
-								</label>
-
-								{hasSearchOrFilter && !loading && (
-									<span style={{ fontSize: "11px", color: "#64748b", fontWeight: "600" }}>
-										{matchingPatients.length > 25
-											? `25 από ${matchingPatients.length} αποτελέσματα`
-											: `${matchingPatients.length} αποτελέσματα`}
-									</span>
+						<div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", marginBottom: "8px", flexWrap: "wrap" }}>
+							<div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+								{!isDoctorView && (
+									<label style={{ display: "inline-flex", alignItems: "center", gap: "6px", fontSize: "12px", color: "#334155", cursor: "pointer" }}>
+										<input
+											type="checkbox"
+											checked={onlyWithBalance}
+											onChange={(e) => setOnlyWithBalance(e.target.checked)}
+										/>
+										Μόνο με υπόλοιπο
+									</label>
 								)}
+
+								<button
+									type="button"
+									onClick={() => setShowAllPatients((prev) => !prev)}
+									style={{
+										...secondaryButtonStyle,
+										padding: "4px 9px",
+										fontSize: "11px",
+										backgroundColor: showAllPatients ? "#0284c7" : "#f1f5f9",
+										color: showAllPatients ? "#fff" : "#0f172a",
+										borderColor: showAllPatients ? "#0284c7" : "#cbd5e1"
+									}}
+								>
+									<Users size={13} />
+									{showAllPatients ? "Απόκρυψη πλήρους λίστας" : `Όλοι οι πελάτες (${patients.length})`}
+								</button>
 							</div>
-						)}
+
+							{hasActiveFilter && !loading && (
+								<span style={{ fontSize: "11px", color: "#64748b", fontWeight: "600" }}>
+									{matchingPatients.length > resultLimit
+										? `${resultLimit} από ${matchingPatients.length} αποτελέσματα`
+										: `${matchingPatients.length} αποτελέσματα`}
+								</span>
+							)}
+						</div>
 
 						{loading ? (
 							<p style={{ color: "#64748b", fontSize: "13px", margin: "8px 0" }}>Φόρτωση ασθενών από τη βάση...</p>
-						) : !hasSearchOrFilter ? (
+						) : !hasActiveFilter ? (
 							<p style={{ color: "#64748b", fontSize: "13px", padding: "10px 4px", margin: 0 }}>
-								Γράψτε στο πεδίο αναζήτησης για να βρείτε ασθενή ({patients.length} καταχωρημένοι).
+								Γράψτε στην αναζήτηση ή πατήστε «Όλοι οι πελάτες» ({patients.length} καταχωρημένοι).
 							</p>
 						) : (
 							<div
 								style={{
 									display: "grid",
 									gap: "5px",
-									maxHeight: isMobile ? "260px" : "320px",
+									maxHeight: isMobile ? "280px" : "360px",
 									overflowY: "auto",
 									padding: "6px",
 									backgroundColor: "#f8fafc",
@@ -1962,6 +2122,7 @@ export default function App() {
 									const isSelected = patient.id === selectedId;
 									const patientBalance = getPatientBalance(patient);
 									const primaryPhone = patient.mobilePhone || patient.homePhone || patient.phone || "";
+									const displayName = getPatientDisplayName(patient);
 
 									return (
 										<div
@@ -1981,7 +2142,7 @@ export default function App() {
 										>
 											<div style={{ minWidth: 0 }}>
 												<div style={{ display: "flex", alignItems: "center", gap: "5px", flexWrap: "wrap" }}>
-													<strong style={{ fontSize: "13px", color: "#0f172a" }}>{toUpperClean(patient.fullName)}</strong>
+													<strong style={{ fontSize: "13px", color: "#0f172a" }}>{displayName}</strong>
 													{patient.allergies && (
 														<span title={`Αλλεργίες: ${patient.allergies}`} style={{ display: "inline-flex", alignItems: "center", color: "#dc2626" }}>
 															<AlertTriangle size={14} />
@@ -2020,9 +2181,9 @@ export default function App() {
 									);
 								})}
 
-								{matchingPatients.length > 25 && (
+								{matchingPatients.length > resultLimit && (
 									<div style={{ fontSize: "11px", color: "#475569", textAlign: "center", padding: "6px 4px", backgroundColor: "#fffbeb", borderRadius: "6px", border: "1px solid #fde68a" }}>
-										Βρέθηκαν {matchingPatients.length} εγγραφές. Προσθέστε μικρό όνομα, ΑΜΚΑ, τηλέφωνο ή περιοχή για πιο άμεσο φιλτράρισμα.
+										Εμφανίζονται {resultLimit} από {matchingPatients.length} εγγραφές. Χρησιμοποιήστε την αναζήτηση για πιο άμεσο φιλτράρισμα.
 									</div>
 								)}
 
@@ -2070,7 +2231,7 @@ export default function App() {
 											}}
 										>
 											<div>
-												<div style={{ fontSize: "13px", fontWeight: "700", color: "#0f172a" }}>{toUpperClean(debtor.fullName)}</div>
+												<div style={{ fontSize: "13px", fontWeight: "700", color: "#0f172a" }}>{getPatientDisplayName(debtor)}</div>
 												{(debtor.mobilePhone || debtor.homePhone || debtor.phone) && (
 													<div style={{ fontSize: "12px", color: "#64748b" }}>
 														{debtor.mobilePhone || debtor.homePhone || debtor.phone}
@@ -2096,7 +2257,7 @@ export default function App() {
 								</div>
 								<button
 									type="button"
-									onClick={() => setShowLegacyImport(true)} 
+									onClick={() => setShowLegacyImport(true)}
 									style={{ ...secondaryButtonStyle, backgroundColor: "#eef2ff", color: "#3730a3", borderColor: "#c7d2fe" }}
 								>
 									Εισαγωγή Παλιάς Βάσης (2 CSV)
@@ -2398,7 +2559,7 @@ export default function App() {
 								<div>
 									<div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px" }}>
 										<h2 style={{ margin: 0, fontSize: isMobile ? "18px" : "20px", color: "#0f172a" }}>
-											{toUpperClean(selectedPatient.fullName)}
+											{getPatientDisplayName(selectedPatient)}
 										</h2>
 										{isMobile && (
 											<button
